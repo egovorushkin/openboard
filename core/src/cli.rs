@@ -3,7 +3,7 @@
 //! name; `src/bin/openboard.rs` is the same command for `cargo run` and tests.
 
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -12,9 +12,8 @@ use crate::agent::{self, Command};
 
 /// Runs one command line (the arguments after the program name) and returns its exit status.
 pub fn run(mut args: Vec<String>) -> i32 {
-    let store_path = take_store_option(&mut args)
-        .or_else(|| std::env::var("OPENBOARD_STORE").ok().filter(|path| !path.is_empty()))
-        .unwrap_or_else(default_store);
+    let store_override =
+        take_store_option(&mut args).or_else(|| std::env::var("OPENBOARD_STORE").ok().filter(|path| !path.is_empty()));
 
     let command = match agent::parse_command(&args) {
         Ok(command) => command,
@@ -28,8 +27,17 @@ pub fn run(mut args: Vec<String>) -> i32 {
         Command::Refused(message) => return fail(&message),
         _ => {}
     }
+    let store_path = match store_override {
+        Some(path) => path,
+        None => match default_store_path().and_then(|path| {
+            path.into_os_string().into_string().map_err(|_| "The default data path is not valid Unicode.".to_string())
+        }) {
+            Ok(path) => path,
+            Err(error) => return fail(&error),
+        },
+    };
     // The app creates the store; an agent pointed at a missing file is most likely a typo.
-    if !std::path::Path::new(&store_path).exists() {
+    if !Path::new(&store_path).exists() {
         return fail(&format!("No OpenBoard data at {store_path}. Open the app once, or pass --store <path>."));
     }
     let store = match ProjectStore::open(store_path) {
@@ -80,12 +88,38 @@ fn take_store_option(args: &mut Vec<String>) -> Option<String> {
     (index < args.len()).then(|| args.remove(index))
 }
 
-fn default_store() -> String {
-    let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
-    let path = home.join("Library/Application Support/OpenBoard/OpenBoard.sqlite");
+/// The platform's default data file, shared by the CLI and future desktop frontends.
+pub fn default_store_path() -> Result<PathBuf, String> {
+    let path = data_directory()?.join("OpenBoard").join("OpenBoard.sqlite");
     // Data kept under the app's previous name comes along the first time.
+    #[cfg(target_os = "macos")]
     let _ = crate::previous::adopt_data(&path);
-    path.to_string_lossy().into_owned()
+    Ok(path)
+}
+
+#[cfg(target_os = "macos")]
+fn data_directory() -> Result<PathBuf, String> {
+    absolute_env_path("HOME").map(|home| home.join("Library/Application Support"))
+}
+
+#[cfg(target_os = "windows")]
+fn data_directory() -> Result<PathBuf, String> {
+    absolute_env_path("LOCALAPPDATA")
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn data_directory() -> Result<PathBuf, String> {
+    if let Ok(path) = absolute_env_path("XDG_DATA_HOME") {
+        return Ok(path);
+    }
+    absolute_env_path("HOME").map(|home| home.join(".local/share"))
+}
+
+fn absolute_env_path(name: &str) -> Result<PathBuf, String> {
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .ok_or_else(|| format!("{name} must be an absolute path; set it or pass --store <path>."))
 }
 
 fn fail(message: &str) -> i32 {

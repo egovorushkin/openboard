@@ -1,0 +1,13 @@
+fn main() {
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "projects",
+            "tasks",
+            "data_version",
+            "create_project",
+            "create_task",
+            "rename_task",
+        ]),
+    ))
+    .expect("failed to prepare Tauri application");
+}

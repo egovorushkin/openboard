@@ -1,0 +1,101 @@
+use std::sync::Arc;
+
+use openboard_core::{Project, ProjectStore, TaskItem, TaskStatus};
+use tauri::State;
+
+type Store = Result<Arc<ProjectStore>, String>;
+
+fn open_store() -> Store {
+    let path = match std::env::var("OPENBOARD_STORE") {
+        Ok(path) if !path.is_empty() => path,
+        Ok(_) | Err(std::env::VarError::NotPresent) => openboard_core::cli::default_store_path()?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "The default data path is not valid Unicode.".to_string())?,
+        Err(error) => return Err(format!("Invalid OPENBOARD_STORE: {error}")),
+    };
+    ProjectStore::open(path).map_err(|error| error.to_string())
+}
+
+fn store<'a>(state: &'a State<'_, Store>) -> Result<&'a ProjectStore, String> {
+    state.as_ref().map(Arc::as_ref).map_err(Clone::clone)
+}
+
+#[tauri::command]
+fn projects(state: State<'_, Store>) -> Result<Vec<Project>, String> {
+    store(&state)?
+        .projects(false)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn tasks(state: State<'_, Store>, project_id: String) -> Result<Vec<TaskItem>, String> {
+    store(&state)?
+        .tasks(project_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn data_version(state: State<'_, Store>) -> Result<i64, String> {
+    store(&state)?
+        .data_version()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn create_project(state: State<'_, Store>, name: String) -> Result<Project, String> {
+    store(&state)?
+        .create_project(name)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn create_task(
+    state: State<'_, Store>,
+    project_id: String,
+    title: String,
+) -> Result<TaskItem, String> {
+    let store = store(&state)?;
+    let lane = store
+        .lanes(project_id)
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .find(|lane| lane.status == TaskStatus::Todo)
+        .ok_or_else(|| "This project has no To Do lane.".to_string())?;
+    store
+        .create_task(lane.id, title, false)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn rename_task(
+    state: State<'_, Store>,
+    project_id: String,
+    task_id: String,
+    title: String,
+) -> Result<TaskItem, String> {
+    let store = store(&state)?;
+    let mut task = store
+        .tasks(project_id)
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .find(|task| task.id == task_id)
+        .ok_or_else(|| "This task no longer exists in the project.".to_string())?;
+    task.title = title;
+    store.update_task(task).map_err(|error| error.to_string())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .manage(open_store())
+        .invoke_handler(tauri::generate_handler![
+            projects,
+            tasks,
+            data_version,
+            create_project,
+            create_task,
+            rename_task
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to run OpenBoard prototype");
+}

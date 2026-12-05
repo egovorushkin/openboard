@@ -84,6 +84,54 @@ This builds the Rust core, generates the Swift bindings, builds the app, install
 `./build.sh --dmg` also writes `dist/OpenBoard-<version>.dmg`; `./build.sh --clean` removes all
 build output.
 
+## Experimental Windows and Linux prototype
+
+The incomplete Tauri prototype in `desktop/` is separate from the native Mac app. It currently
+supports creating projects and work items, renaming work items, and refreshing external changes.
+It is not a finished app or a release package. It has had a headless launch smoke test on Debian
+ARM64, but has not yet been tested on Windows or Omarchy.
+Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases
+or other branches.
+
+The commands below use a temporary test database. Without `OPENBOARD_STORE`, the prototype opens
+the normal platform store instead; see [AGENTS.md](AGENTS.md) for its location.
+
+### Windows
+
+Install [Rust](https://www.rust-lang.org/tools/install), the
+[Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with
+**Desktop development with C++**, and the [WebView2 runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
+(usually already present on Windows 10 and 11). Restart PowerShell after installing Rust.
+
+From the repository root in PowerShell:
+
+```powershell
+cd desktop
+$env:OPENBOARD_STORE = Join-Path $env:TEMP "openboard-prototype\OpenBoard.sqlite"
+cargo run --locked
+```
+
+### Omarchy / Arch Linux
+
+Install [Rust using rustup](https://www.rust-lang.org/tools/install) and the system dependencies
+listed in [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/). On an up-to-date
+Omarchy or Arch system:
+
+```bash
+sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl \
+  appmenu-gtk-module libappindicator-gtk3 librsvg xdotool
+```
+
+From the repository root:
+
+```bash
+cd desktop
+OPENBOARD_STORE=/tmp/openboard-prototype/OpenBoard.sqlite cargo run --locked
+```
+
+The first build downloads and compiles dependencies. Close the app to stop it; test data under
+the temporary directory may be deleted by the operating system.
+
 ## Agents
 
 ```bash
@@ -106,6 +154,14 @@ Rust core (core/): models, rules, SQLite, export and import, the agent command
 Data lives in `~/Library/Application Support/OpenBoard/OpenBoard.sqlite`. The website is in
 [site/](site/README.md). The second half of [AGENTS.md](AGENTS.md) is the map of the code and its
 rules, for people and agents changing it.
+
+The Rust CLI can also be built on Windows and Linux with `cargo build --release --bin openboard`
+from `core/`. There is no supported Windows or Linux app yet: use `--store <path>` or
+`OPENBOARD_STORE` to point the CLI at an existing store. See [AGENTS.md](AGENTS.md) for
+platform default paths.
+
+To try the prototype on macOS with a test store, run
+`cd desktop && OPENBOARD_STORE=/tmp/openboard-test/OpenBoard.sqlite cargo run --locked`.
 
 ## Contributing
 

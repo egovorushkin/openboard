@@ -1,0 +1,17 @@
+:root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+body { display: flex; margin: 0; min-height: 100vh; }
+aside { background: light-dark(#eee, #242424); padding: 1.5rem; width: 15rem; }
+main { flex: 1; padding: 2rem; min-width: 0; }
+h1 { margin-top: 0; }
+form { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+label { width: 100%; }
+input { min-width: 0; padding: .5rem; }
+button { cursor: pointer; padding: .5rem; }
+nav { display: grid; gap: .3rem; }
+nav button { text-align: left; }
+nav button[aria-current="true"] { font-weight: bold; }
+ul { list-style: none; padding: 0; }
+li { border-bottom: 1px solid gray; padding: .75rem 0; }
+li form { margin: 0; }
+li input { flex: 1; }
+#error { color: light-dark(#a00000, #ffaaaa); margin-bottom: 1rem; }

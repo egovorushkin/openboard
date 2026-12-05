@@ -1,6 +1,4 @@
-# Checks the Rust core's formatting and lints and runs its tests on every push and pull request. The core holds all
-# the rules, so this catches most mistakes; it runs on Linux because it's fast
-# and free. The app itself is built by the release workflow on a Mac.
+# Checks the Rust core on Linux and Windows and builds the app on macOS.
 name: CI
 
 on:
@@ -14,7 +12,10 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
@@ -29,3 +30,22 @@ jobs:
       - name: Tests
         run: cargo test --locked
         working-directory: core
+
+  macos-build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use the newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Test the core
+        run: cargo test --locked
+        working-directory: core
+      - name: Build the app in an isolated home
+        run: |
+          mkdir -p "$RUNNER_TEMP/openboard-home"
+          RUSTUP_HOME="$HOME/.rustup" CARGO_HOME="$HOME/.cargo" HOME="$RUNNER_TEMP/openboard-home" ./build.sh

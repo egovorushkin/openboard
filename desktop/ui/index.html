@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenBoard Prototype</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <aside>
+    <h1>OpenBoard</h1>
+    <p>Cross-platform prototype</p>
+    <form id="project-form">
+      <label for="project-name">New project</label>
+      <input id="project-name" required>
+      <button>Create project</button>
+    </form>
+    <h2>Projects</h2>
+    <nav id="projects" aria-label="Projects"></nav>
+  </aside>
+  <main>
+    <div id="error" role="alert" hidden></div>
+    <h2 id="heading">Select a project</h2>
+    <section id="work" hidden>
+      <form id="task-form">
+        <label for="task-title">New work item</label>
+        <input id="task-title" required>
+        <button>Create work item</button>
+      </form>
+      <ul id="tasks"></ul>
+    </section>
+  </main>
+</body>
+</html>

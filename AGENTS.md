@@ -62,8 +62,14 @@ can undo in the app.
 
 ## Where the data is
 
-`~/Library/Application Support/OpenBoard/OpenBoard.sqlite`. Pass `--store <path>` or set
-`OPENBOARD_STORE` to use another file, for example a copy in `/tmp` for trying things out.
+The default data file is:
+- macOS: `~/Library/Application Support/OpenBoard/OpenBoard.sqlite`
+- Windows: `%LOCALAPPDATA%\OpenBoard\OpenBoard.sqlite`
+- Linux: `$XDG_DATA_HOME/OpenBoard/OpenBoard.sqlite`, or
+  `~/.local/share/OpenBoard/OpenBoard.sqlite` when `XDG_DATA_HOME` is unset or relative.
+
+Pass `--store <path>` or set `OPENBOARD_STORE` to use another file. The CLI expects an existing
+store; Windows and Linux do not yet have an OpenBoard app to create one.
 
 <!-- The app's built-in guide (`openboard help`, the MCP server's instructions) ends above this line. -->
 
