@@ -30,10 +30,11 @@ class Element {
   hasPointerCapture(id) { return this.captured === id; }
   releasePointerCapture() { this.captured = null; }
   focus() { this.focused = true; }
+  scrollIntoView(options) { this.scrolled = options; }
 }
 
 const elements = Object.fromEntries(
-  ["#sidebar", "#sidebar-toggle", "#sidebar-resize", "#projects-toggle", "#pins-toggle",
+  ["#sidebar", "#sidebar-toggle", "#sidebar-resize", "#sidebar-project", "#new-project-open", "#pins-toggle",
     "#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#view-controls", "#error", "#project-form",
     "#project-name", "#project-key", "#project-icon", "#project-key-preview", "#project-cancel", "#project-create", "#task-create", "#task-form", "#task-title",
     "#pinned", "#pin-list",
@@ -51,6 +52,7 @@ const elements = Object.fromEntries(
     "#view-layout", "#app-appearance", "#card-density", "#card-id", "#card-priority", "#card-due", "#card-labels", "#card-module",
     "#filter-kind", "#filter-priority", "#filter-label", "#filter-module",
     "#clear-filters", "#done-window", "#show-backlog", "#filter-summary", "#categories-open", "#categories-dialog",
+    "#modules-open", "#labels-open", "#category-page", "#category-page-controls", "#category-add",
     "#categories-heading", "#categories-error", "#categories-list", "#categories-actions", "#categories-retry",
     "#categories-close", "#category-editor", "#category-editor-heading", "#category-name", "#category-color",
     "#category-color-label", "#category-description", "#category-description-label", "#category-cancel"]
@@ -70,7 +72,6 @@ const preferences = new Map([
   ["openboard.sidebarVisible", "false"], ["openboard.sidebarWidth", "250"],
   ["openboard.projectsExpanded", "false"], ["openboard.pinsExpanded", "false"]
 ]);
-elements["#projects-toggle"].setAttribute("aria-expanded", "true");
 elements["#pins-toggle"].setAttribute("aria-expanded", "true");
 elements["#view-layout"].value = "board";
 elements["#app-appearance"].value = "auto";
@@ -331,19 +332,18 @@ const context = vm.createContext({
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#sidebar"].hidden, true);
   assert.equal(elements["#sidebar"].style.width, "250px");
-  assert.equal(elements["#projects"].hidden, true);
+  assert.notEqual(elements["#projects"].hidden, true);
+  assert.equal(elements["#projects"].children[0].getAttribute("aria-label"), "Project (P)");
+  assert.equal(elements["#projects"].children[0].title, "Project (P)");
   assert.equal(elements["#pin-list"].hidden, true);
   elements["#sidebar-toggle"].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#sidebar"].hidden, false);
   assert.equal(preferences.get("openboard.sidebarVisible"), "true");
-  elements["#projects-toggle"].listeners.click();
-  await new Promise(resolve => setImmediate(resolve));
   elements["#pins-toggle"].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(elements["#projects"].hidden, false);
+  assert.notEqual(elements["#projects"].hidden, true);
   assert.equal(elements["#pin-list"].hidden, false);
-  assert.equal(preferences.get("openboard.projectsExpanded"), "true");
   assert.equal(preferences.get("openboard.pinsExpanded"), "true");
   const resizer = elements["#sidebar-resize"];
   resizer.listeners.pointerdown({ button: 0, pointerId: 99, clientX: 250, preventDefault() {} });
@@ -1099,6 +1099,66 @@ const context = vm.createContext({
   assert.equal(elements["#filter-label"].value, "");
   assert.equal(elements["#filter-module"].value, "");
   await vm.runInContext("selectedProject = 'p'; refresh()", context);
+  const originalAssignment = { module_id: tasks[0].module_id, label_ids: tasks[0].label_ids };
+  Object.assign(tasks[0], { module_id: "module", label_ids: ["label"] });
+  const categoryDone = { ...tasks[0], id: "category-done", lane_id: "d", status: "done", title: "Completed category item" };
+  tasks.push(categoryDone);
+  elements["#modules-open"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#category-page"].hidden, false);
+  assert.equal(elements["#work"].hidden, true);
+  assert.equal(elements["#layout-heading"].textContent, "Modules");
+  assert.equal(elements["#modules-open"].getAttribute("aria-current"), "true");
+  let moduleCard = elements["#category-page"].children[1].children[0];
+  assert.equal(moduleCard.children[1].textContent, "2 work items · 1 done");
+  assert.equal(moduleCard.children[2].max, 2);
+  assert.equal(moduleCard.children[2].value, 1);
+  moduleCard.children.at(-1).listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  moduleCard = elements["#category-page"].children[1].children[0];
+  assert.equal(moduleCard.children.at(-1).textContent, "Unpin");
+  moduleCard.children.at(-1).listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  moduleCard = elements["#category-page"].children[1].children[0];
+  moduleCard.children[0].children[1].listeners.click();
+  assert.equal(elements["#categories-dialog"].open, true);
+  assert.equal(elements["#category-name"].value, "Launch");
+  elements["#category-cancel"].listeners.click();
+  elements["#categories-close"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#category-page"].hidden, false);
+  elements["#category-add"].listeners.click();
+  assert.equal(elements["#category-editor-heading"].textContent, "New module");
+  elements["#category-cancel"].listeners.click();
+  elements["#categories-close"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  elements["#filter-kind"].value = "bug";
+  elements["#filter-priority"].value = "urgent";
+  moduleCard = elements["#category-page"].children[1].children[0];
+  moduleCard.children[0].children[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#work"].hidden, false);
+  assert.equal(elements["#filter-module"].value, "module");
+  assert.equal(elements["#filter-kind"].value, "");
+  assert.equal(elements["#filter-priority"].value, "");
+  elements["#labels-open"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#layout-heading"].textContent, "Labels");
+  assert.equal(elements["#labels-open"].getAttribute("aria-current"), "true");
+  const labelCard = elements["#category-page"].children[1].children[0];
+  assert.equal(labelCard.children[1].textContent, "2 work items · 1 done");
+  labelCard.children[0].children[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#filter-label"].value, "label");
+  assert.equal(elements["#filter-module"].value, "");
+  const originalLabels = labels.splice(0);
+  elements["#labels-open"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#category-page"].children[1].children[0].children[0].textContent, "No labels yet");
+  labels.push(...originalLabels);
+  Object.assign(tasks[0], originalAssignment);
+  tasks.splice(tasks.indexOf(categoryDone), 1);
+  await vm.runInContext("selectedPage = 'board'; filterLabel.value = ''; refresh()", context);
   elements["#categories-open"].listeners.click();
   assert.equal(elements["#categories-dialog"].open, true);
   let labelSection = elements["#categories-list"].children[0];
@@ -1329,7 +1389,19 @@ const context = vm.createContext({
   assert.equal(elements["#overview"].hidden, false);
   assert.equal(elements["#work"].hidden, true);
   const overviewSections = elements["#overview"].children;
-  assert.equal(overviewSections[0].textContent, "Description");
+  assert.equal(overviewSections[0].children[1].textContent, "Description");
+  assert.ok(overviewSections[0].children[0].textContent.endsWith(project.name));
+  const progressCard = overviewSections[2];
+  const counts = ["done", "doing", "todo", "backlog"].map(status => tasks.filter(task => !task.archived_at && (task.project_id || "p") === project.id && task.status === status).length);
+  assert.match(progressCard.children[1].getAttribute("aria-label"), /work items done \(\d+%\)/);
+  assert.deepEqual(progressCard.children[1].children.map(segment => Number(segment.style.flexGrow)), counts.filter(Boolean));
+  const labelProgress = overviewSections[4].children[0].children[1].children[0];
+  assert.equal(labelProgress.value, 1);
+  assert.equal(labelProgress.max, 3);
+  vm.runInContext("renderOverview(currentProject, [], [], [])", context);
+  assert.equal(elements["#overview"].children[2].children[1].children.length, 0);
+  assert.equal(elements["#overview"].children[2].children[2].children.at(-1).textContent, "0% done");
+  await vm.runInContext("refresh()", context);
   assert.match(overviewSections[3].children[0].children[1].textContent, /Dashboard task/);
   assert.match(overviewSections[3].children[1].children[1].textContent, /Completed task/);
   overviewSections[3].children[1].children[1].listeners.click();
@@ -1399,7 +1471,20 @@ const context = vm.createContext({
   assert.equal(createdProject.key, "ab");
   assert.equal(createdProject.icon, "🚀");
   assert.equal(elements["#project-name"].value, "");
-  assert.match(elements["#projects"].children.at(-1).textContent, /^🚀 New project/);
+  assert.equal(elements["#projects"].children.at(-1).textContent, "🚀");
+  assert.equal(elements["#projects"].children.at(-1).getAttribute("aria-label"), "New project (ab)");
+  assert.equal(elements["#projects"].children.at(-1).getAttribute("aria-current"), "true");
+  assert.equal(elements["#sidebar-project"].textContent, "🚀 New project");
+  assert.ok(elements["#projects"].children.at(-1).scrolled);
+  elements["#projects"].children[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#sidebar-project"].textContent, `${allProjects[0].icon} ${allProjects[0].name}`.trim());
+  assert.equal(elements["#projects"].children[0].getAttribute("aria-current"), "true");
+  assert.equal(elements["#projects"].children[0].focused, true);
+  assert.equal(elements["#projects"].children.at(-1).getAttribute("aria-current"), "false");
+  elements["#new-project-open"].listeners.click();
+  assert.equal(elements["#project-create"].open, true);
+  assert.equal(elements["#project-name"].focused, true);
   assert.equal(vm.runInContext(`projectIconText({ icon: "folder" })`, context), "");
   suggestHandler = async () => { throw new Error("Unavailable"); };
   elements["#project-name"].value = "Draft";

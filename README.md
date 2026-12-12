@@ -95,7 +95,7 @@ for projects, work items, modules and navigation commands (Ctrl+K), creating, ed
 assigning them to work items, board/list layouts, filters by type, priority, label and
 module, display options for the backlog and completed items, renaming and reordering
 lanes, changing what a lane counts as, deleting lanes with task reassignment, sidebar pins for
-work items and modules, a resizable and hideable sidebar with foldable sections, and refreshing
+work items and modules, a resizable and hideable sidebar with foldable pins, and refreshing
 external changes. Notes show a safe Markdown preview and can be edited directly. Project settings
 include sidebar colors, appearance, tint and grain; the controls differ from macOS. Existing macOS
 symbol icons are retained but are not rendered on Linux. Manage projects also supports JSON export
@@ -109,7 +109,15 @@ Move to lane. Click its title to open details. List mode uses flat rows with sep
 Work items open in a right-hand inspector with Details/History tabs and an expandable editor.
 Save commits edits; Cancel, Close and Escape discard them. You can select another card while
 the inspector is unchanged; pending edits must be saved or cancelled before switching.
-Dedicated Labels/Modules pages still differ from macOS.
+Dedicated Modules and Labels pages show work-item counts, module completion progress and module
+pins. Click a name to see its work items on the filtered board. Add and Edit use the existing
+category editor; Manage labels & modules includes deletion with confirmation.
+The sidebar names the current project above its pages. A compact bottom bar switches projects:
+the current or hovered emoji appears in place of a dot, with more projects scrolling horizontally.
+Its end buttons open Manage projects and the existing New project form.
+Overview includes a project header, status-colored counts and a proportional progress bar.
+Due and completed work items use compact rows; labels and modules include completion bars.
+Management dialogs keep their header and closing actions visible while their content scrolls.
 It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
 the latest changes still need testing there. Windows has not been tested.
 Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases

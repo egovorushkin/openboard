@@ -4,7 +4,8 @@ const invoke = window.__TAURI__.core.invoke;
 const sidebar = document.querySelector("#sidebar");
 const sidebarToggle = document.querySelector("#sidebar-toggle");
 const sidebarResize = document.querySelector("#sidebar-resize");
-const projectsToggle = document.querySelector("#projects-toggle");
+const sidebarProject = document.querySelector("#sidebar-project");
+const newProjectOpen = document.querySelector("#new-project-open");
 const pinsToggle = document.querySelector("#pins-toggle");
 const projects = document.querySelector("#projects");
 const pinned = document.querySelector("#pinned");
@@ -103,6 +104,11 @@ const archiveList = document.querySelector("#archive-list");
 const archiveRefresh = document.querySelector("#archive-refresh");
 const archiveClose = document.querySelector("#archive-close");
 const categoriesOpen = document.querySelector("#categories-open");
+const modulesOpen = document.querySelector("#modules-open");
+const labelsOpen = document.querySelector("#labels-open");
+const categoryPage = document.querySelector("#category-page");
+const categoryPageControls = document.querySelector("#category-page-controls");
+const categoryAdd = document.querySelector("#category-add");
 const categoriesDialog = document.querySelector("#categories-dialog");
 const categoriesHeading = document.querySelector("#categories-heading");
 const categoriesError = document.querySelector("#categories-error");
@@ -159,12 +165,11 @@ try {
   const done = window.localStorage.getItem("openboard.doneWindow");
   const sidebarVisible = window.localStorage.getItem("openboard.sidebarVisible");
   const width = window.localStorage.getItem("openboard.sidebarWidth");
-  const projectsExpanded = window.localStorage.getItem("openboard.projectsExpanded");
   const pinsExpanded = window.localStorage.getItem("openboard.pinsExpanded");
   if (layout && !["board", "list"].includes(layout)) throw new Error("Invalid layout setting.");
   if (backlog && !["true", "false"].includes(backlog)) throw new Error("Invalid backlog setting.");
   if (done && !["all", "7", "30"].includes(done)) throw new Error("Invalid done-items setting.");
-  for (const value of [sidebarVisible, projectsExpanded, pinsExpanded]) {
+  for (const value of [sidebarVisible, pinsExpanded]) {
     if (value !== null && !["true", "false"].includes(value)) throw new Error("Invalid sidebar setting.");
   }
   if (width !== null && (!/^\d+$/.test(width) || Number(width) < 210 || Number(width) > 320)) {
@@ -175,7 +180,6 @@ try {
   if (done) doneWindow.value = done;
   if (width !== null) setSidebarWidth(Number(width));
   if (sidebarVisible === "false") showSidebar(false);
-  if (projectsExpanded === "false") setSectionExpanded(projectsToggle, projects, false);
   if (pinsExpanded === "false") setSectionExpanded(pinsToggle, pinList, false);
 } catch (reason) {
   settingsError = `Could not load view settings: ${reason}`;
@@ -237,7 +241,6 @@ function toggleSidebar() {
 
 sidebarToggle.addEventListener("click", toggleSidebar);
 for (const [toggle, content, key] of [
-  [projectsToggle, projects, "openboard.projectsExpanded"],
   [pinsToggle, pinList, "openboard.pinsExpanded"]
 ]) {
   toggle.addEventListener("click", () => {
@@ -424,7 +427,7 @@ function setEditing(value) {
     if (value) menu.open = false;
     menu.inert = value;
   }
-  for (const element of document.querySelectorAll("nav button, #pin-list button, #sidebar-toggle, #projects-toggle, #pins-toggle, #home-open, #manage-projects, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #home button, #overview button, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
+  for (const element of document.querySelectorAll("nav button, #pin-list button, #sidebar-toggle, #new-project-open, #pins-toggle, #home-open, #manage-projects, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #home button, #overview button, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
     if (value) {
       if (detailsTask && element.classList.contains("task-title")) continue;
       disabledBeforeEditing.set(element, element.disabled);
@@ -538,6 +541,14 @@ function dashboardCard(title) {
   return card;
 }
 
+function completionProgress(done, total, label) {
+  const progress = document.createElement("progress");
+  progress.max = total || 1;
+  progress.value = done;
+  progress.setAttribute("aria-label", `${label}: ${done} of ${total} work items done`);
+  return progress;
+}
+
 function dashboardList(title, items, empty, max, projectsById) {
   const card = dashboardCard(title);
   if (!items.length) {
@@ -552,7 +563,19 @@ function dashboardList(title, items, empty, max, projectsById) {
     button.type = "button";
     button.className = "dashboard-task";
     button.dataset.taskId = task.id;
-    button.textContent = `${project.key}-${task.number} · ${task.title}${task.due_date ? ` · ${task.due_date}` : ""}`;
+    button.setAttribute("aria-label", `${project.key}-${task.number} · ${task.title}${task.due_date ? ` · ${task.due_date}` : ""}`);
+    const id = document.createElement("span");
+    id.className = "dashboard-task-id";
+    id.textContent = `${project.key}-${task.number}`;
+    const name = document.createElement("span");
+    name.className = "dashboard-task-title";
+    name.textContent = task.title;
+    button.append(id, name);
+    if (task.due_date) {
+      const due = document.createElement("time");
+      due.dateTime = due.textContent = task.due_date;
+      button.append(due);
+    }
     button.addEventListener("click", () => run(async () => {
       selectedProject = project.id;
       if (selectedPage === "home") selectedPage = "board";
@@ -606,11 +629,17 @@ function renderOverview(project, items, labels, modules) {
   const byId = new Map([[project.id, project]]);
   const description = document.createElement("p");
   description.textContent = project.notes || "No description yet.";
+  const header = document.createElement("header");
+  header.className = "overview-header";
+  const name = document.createElement("h2");
+  name.textContent = `${projectIconText(project)}${project.name}`;
+  header.append(name, description);
   const stats = document.createElement("div");
   stats.className = "dashboard-grid dashboard-stats";
   for (const [title, value] of [["Open", summary.open.length], ["In progress", summary.doing.length],
     ["Overdue", summary.overdue.length], ["Done", summary.done.length]]) {
     const card = dashboardCard(title);
+    card.dataset.stat = title.toLowerCase().replaceAll(" ", "-");
     const count = document.createElement("span");
     count.className = "dashboard-stat";
     count.textContent = String(value);
@@ -618,10 +647,31 @@ function renderOverview(project, items, labels, modules) {
     stats.append(card);
   }
   const progress = dashboardCard("Progress");
-  const breakdown = document.createElement("p");
-  breakdown.textContent = [["backlog", "Backlog"], ["todo", "To Do"], ["doing", "In progress"], ["done", "Done"]]
-    .map(([status, title]) => `${title}: ${items.filter(task => task.status === status).length}`).join(" · ");
-  progress.append(breakdown);
+  const percent = items.length ? Math.round(summary.done.length * 100 / items.length) : 0;
+  const bar = document.createElement("div");
+  bar.className = "status-progress";
+  bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", `${summary.done.length} of ${items.length} work items done (${percent}%)`);
+  const breakdown = document.createElement("div");
+  breakdown.className = "status-legend";
+  for (const [status, title] of [["done", "Done"], ["doing", "In progress"], ["todo", "To Do"], ["backlog", "Backlog"]]) {
+    const count = items.filter(task => task.status === status).length;
+    if (count) {
+      const segment = document.createElement("span");
+      segment.dataset.status = status;
+      segment.style.flexGrow = String(count);
+      segment.setAttribute("aria-hidden", "true");
+      bar.append(segment);
+    }
+    const label = document.createElement("span");
+    label.dataset.status = status;
+    label.textContent = `${title}: ${count}`;
+    breakdown.append(label);
+  }
+  const completion = document.createElement("strong");
+  completion.textContent = `${percent}% done`;
+  breakdown.append(completion);
+  progress.append(bar, breakdown);
   const lists = document.createElement("div");
   lists.className = "dashboard-grid";
   lists.append(
@@ -646,6 +696,8 @@ function renderOverview(project, items, labels, modules) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = `${entry.name} · ${done}/${related.length} done`;
+      button.className = "dashboard-category";
+      button.append(completionProgress(done, related.length, entry.name));
       button.addEventListener("click", () => run(async () => {
         for (const control of [filterKind, filterPriority, filterLabel, filterModule]) control.value = "";
         filter.value = entry.id;
@@ -656,7 +708,7 @@ function renderOverview(project, items, labels, modules) {
     }
     categories.append(card);
   }
-  overview.replaceChildren(description, stats, progress, lists, categories);
+  overview.replaceChildren(header, stats, progress, lists, categories);
 }
 
 homeOpen.addEventListener("click", () => run(async () => {
@@ -666,6 +718,13 @@ homeOpen.addEventListener("click", () => run(async () => {
 }));
 overviewOpen.addEventListener("click", () => run(async () => { selectedPage = "overview"; await refresh(); }));
 boardOpen.addEventListener("click", () => run(async () => { selectedPage = "board"; await refresh(); }));
+for (const [button, page] of [[modulesOpen, "modules"], [labelsOpen, "labels"]]) {
+  button.addEventListener("click", () => {
+    if (busy || editing || drag || !currentProject) return;
+    run(async () => { selectedPage = page; await refresh(); });
+  });
+}
+categoryAdd.addEventListener("click", () => openCategories(selectedPage === "labels" ? "label" : "module"));
 
 function renderProjects(items) {
   projectsList.replaceChildren();
@@ -937,17 +996,33 @@ async function refresh() {
   projects.replaceChildren();
   for (const project of allProjects) {
     const button = document.createElement("button");
-    button.textContent = `${projectIconText(project)}${project.name} (${project.key})`;
+    button.type = "button";
+    const name = `${project.name} (${project.key})`;
+    button.setAttribute("aria-label", name);
+    button.dataset.projectId = project.id;
+    button.title = name;
+    const icon = projectIconText(project).trim();
+    button.className = icon ? "has-icon" : "";
+    const glyph = document.createElement("span");
+    glyph.className = "project-glyph";
+    glyph.textContent = icon;
+    glyph.setAttribute("aria-hidden", "true");
+    button.append(glyph);
     button.setAttribute("aria-current", String(project.id === selectedProject));
     button.addEventListener("click", () => run(async () => {
       selectedProject = project.id;
       selectedPage = "board";
       await refresh();
+      [...projects.children].find(item => item.dataset.projectId === selectedProject)?.focus();
     }));
     projects.append(button);
   }
   const project = allProjects.find(item => item.id === selectedProject);
   currentProject = project || null;
+  sidebarProject.hidden = !project;
+  sidebarProject.textContent = project ? `${projectIconText(project)}${project.name}` : "";
+  const selectedButton = [...projects.children].find(button => button.getAttribute("aria-current") === "true");
+  selectedButton?.scrollIntoView({ block: "nearest", inline: "nearest" });
   applyProjectTheme(currentProject);
   pinned.hidden = true;
   pinList.replaceChildren();
@@ -958,11 +1033,16 @@ async function refresh() {
   projectTabs.hidden = !project;
   overview.hidden = !project || selectedPage !== "overview";
   work.hidden = !project || selectedPage !== "board";
+  const isCategoryPage = project && ["modules", "labels"].includes(selectedPage);
+  categoryPage.hidden = categoryPageControls.hidden = !isCategoryPage;
+  categoryPage.replaceChildren();
   viewControls.hidden = work.hidden;
   if (work.hidden) for (const menu of toolbarMenus) menu.open = false;
   overviewOpen.setAttribute("aria-current", String(selectedPage === "overview"));
   boardOpen.setAttribute("aria-current", String(selectedPage === "board"));
-  layoutHeading.hidden = !project || selectedPage !== "board";
+  modulesOpen.setAttribute("aria-current", String(selectedPage === "modules"));
+  labelsOpen.setAttribute("aria-current", String(selectedPage === "labels"));
+  layoutHeading.hidden = !project || selectedPage === "overview";
   tasks.replaceChildren();
   if (!project) {
     if (isHome) await renderHome(allProjects);
@@ -985,6 +1065,12 @@ async function refresh() {
   updateFilterOptions(filterModule, allModules, "All modules", sameProject ? filterModule.value : "");
   filterProject = project.id;
   renderPins(project, pins, allTasks, allModules);
+  if (isCategoryPage) {
+    layoutHeading.textContent = selectedPage === "modules" ? "Modules" : "Labels";
+    categoryAdd.textContent = selectedPage === "modules" ? "Add module" : "Add label";
+    renderCategoryPage();
+    return;
+  }
   if (selectedPage === "overview") renderOverview(project, allTasks, allLabels, allModules);
   tasks.className = viewLayout.value === "list" ? "board list-view" : "board";
   layoutHeading.textContent = workHeading.textContent = viewLayout.value === "list" ? "List" : "Board";
@@ -1792,11 +1878,7 @@ function addSearchCommands(query) {
   const commands = [
     ["Go to Home", "home", () => homeOpen.click()],
     ["Manage Projects", "archive restore reorder", () => manageProjects.click()],
-    ["New Project", "create add project", () => {
-      if (sidebar.hidden) toggleSidebar();
-      projectCreate.open = true;
-      projectName.focus();
-    }],
+    ["New Project", "create add project", openNewProject],
     [sidebar.hidden ? "Show Sidebar" : "Hide Sidebar", "toggle", toggleSidebar]
   ];
   if (currentProject) {
@@ -1804,6 +1886,8 @@ function addSearchCommands(query) {
       ["Go to Overview", "project", () => overviewOpen.click()],
       ["Go to Work Items", "board tasks", () => boardOpen.click()],
       ["Labels and Modules", "edit categories", () => categoriesOpen.click()],
+      ["Go to Modules", "project", () => modulesOpen.click()],
+      ["Go to Labels", "project", () => labelsOpen.click()],
       ["Archived Work Items", "restore tasks", () => archiveOpen.click()],
       ["New Work Item", "create add task", () => run(async () => {
         selectedPage = "board";
@@ -1946,6 +2030,78 @@ detailsArchive.addEventListener("click", () => {
   });
 });
 
+function renderCategoryPage() {
+  const isModule = selectedPage === "modules";
+  const kind = isModule ? "module" : "label";
+  const items = isModule ? currentModules : currentLabels;
+  categoryPage.setAttribute("aria-label", isModule ? "Modules" : "Labels");
+  const summary = document.createElement("p");
+  summary.className = "category-summary";
+  summary.textContent = `${items.length} ${items.length === 1 ? kind : selectedPage}`;
+  const list = document.createElement("div");
+  list.className = isModule ? "dashboard-grid" : "label-list";
+  for (const item of items) {
+    const related = currentTasks.filter(task => isModule ? task.module_id === item.id : (task.label_ids || []).includes(item.id));
+    const completed = related.filter(task => task.status === "done").length;
+    const card = document.createElement("article");
+    card.className = isModule ? "dashboard-card module-card" : "dashboard-card label-row";
+    const header = document.createElement("div");
+    header.className = "category-card-header";
+    const name = document.createElement("button");
+    name.type = "button";
+    name.className = isModule ? "category-title" : `label-chip color-${labelColors.includes(item.color) ? item.color : "gray"}`;
+    name.textContent = item.name;
+    name.setAttribute("aria-label", `View work items in ${kind} ${item.name}`);
+    name.addEventListener("click", () => run(async () => {
+      selectedPage = "board";
+      filterKind.value = filterPriority.value = filterLabel.value = filterModule.value = "";
+      (isModule ? filterModule : filterLabel).value = item.id;
+      await refresh();
+      (sidebar.hidden ? sidebarToggle : boardOpen).focus();
+    }));
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "Edit";
+    edit.setAttribute("aria-label", `Edit ${kind} ${item.name}`);
+    edit.addEventListener("click", () => openCategories(kind, item));
+    header.append(name, edit);
+    card.append(header);
+    if (isModule && item.description) {
+      const description = document.createElement("p");
+      description.textContent = item.description;
+      card.append(description);
+    }
+    const count = document.createElement("p");
+    count.className = "category-summary";
+    count.textContent = `${related.length} work item${related.length === 1 ? "" : "s"} · ${completed} done`;
+    card.append(count);
+    if (isModule) {
+      const progress = completionProgress(completed, related.length, item.name);
+      const pin = document.createElement("button");
+      pin.type = "button";
+      pin.textContent = isPinned("module", item.id) ? "Unpin" : "Pin";
+      pin.setAttribute("aria-label", `${pin.textContent} module ${item.name}`);
+      pin.addEventListener("click", () => run(async () => {
+        await invoke(isPinned("module", item.id) ? "unpin_item" : "pin_item", { kind: "module", itemId: item.id });
+        await refresh();
+      }));
+      card.append(progress, pin);
+    }
+    list.append(card);
+  }
+  if (!items.length) {
+    const empty = document.createElement("div");
+    empty.className = "dashboard-card";
+    const title = document.createElement("h3");
+    title.textContent = `No ${selectedPage} yet`;
+    const description = document.createElement("p");
+    description.textContent = isModule ? "Group related work items into a module." : "Organize work items with colored labels.";
+    empty.append(title, description);
+    list.append(empty);
+  }
+  categoryPage.replaceChildren(summary, list);
+}
+
 function renderCategories() {
   categoriesList.replaceChildren();
   for (const [kind, title, items] of [["label", "Labels", currentLabels], ["module", "Modules", currentModules]]) {
@@ -2075,7 +2231,7 @@ async function loadCategories() {
   categoriesRetry.hidden = true;
 }
 
-categoriesOpen.addEventListener("click", () => {
+function openCategories(kind = null, item = null) {
   if (busy || editing || drag || !currentProject) return;
   closeMenu();
   categoryProject = currentProject;
@@ -2088,15 +2244,18 @@ categoriesOpen.addEventListener("click", () => {
   renderCategories();
   categoriesDialog.showModal();
   setEditing(true);
-  categoriesClose.focus();
-});
+  if (kind) openCategoryEditor(kind, item);
+  else categoriesClose.focus();
+}
+
+categoriesOpen.addEventListener("click", () => openCategories());
 
 async function closeCategories() {
   categoryProject = null;
   categoriesDialog.close();
   setEditing(false);
-  await refresh();
-  categoriesOpen.focus();
+  await updateView();
+  (categoryPageControls.hidden ? sidebar.hidden ? sidebarToggle : boardOpen : categoriesOpen).focus();
 }
 
 categoriesClose.addEventListener("click", () => { if (!busy) run(closeCategories); });
@@ -2553,6 +2712,13 @@ projectName.addEventListener("input", async () => {
   }
 });
 projectKey.addEventListener("input", updateProjectKeyPreview);
+function openNewProject() {
+  if (busy || editing || drag || resizingSidebar) return;
+  if (sidebar.hidden) toggleSidebar();
+  projectCreate.open = true;
+  projectName.focus();
+}
+newProjectOpen.addEventListener("click", openNewProject);
 projectCancel.addEventListener("click", () => {
   if (busy) return;
   projectKeyRequest++;
