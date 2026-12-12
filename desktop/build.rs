@@ -8,6 +8,7 @@ fn main() {
             "create_project",
             "create_task",
             "rename_task",
+            "move_task",
         ]),
     ))
     .expect("failed to prepare Tauri application");

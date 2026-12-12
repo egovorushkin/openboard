@@ -8,10 +8,12 @@ const work = document.querySelector("#work");
 const error = document.querySelector("#error");
 const projectForm = document.querySelector("#project-form");
 const taskForm = document.querySelector("#task-form");
+const LAST_POSITION = 0xffffffff;
 let selectedProject = null;
 let seenVersion = null;
 let editing = false;
 let busy = false;
+let draggedTask = null;
 
 function showError(message) {
   error.textContent = String(message);
@@ -20,7 +22,7 @@ function showError(message) {
 
 function setEditing(value) {
   editing = value;
-  for (const element of document.querySelectorAll("nav button, #project-form input, #project-form button, #task-form input, #task-form button, #tasks button")) {
+  for (const element of document.querySelectorAll("nav button, #project-form input, #project-form button, #task-form input, #task-form button, #tasks button, #tasks select")) {
     element.disabled = value;
   }
 }
@@ -57,9 +59,41 @@ async function refresh() {
     const laneTasks = allTasks.filter(task => task.lane_id === lane.id);
     title.textContent = `${lane.name}  ${laneTasks.length}`;
     column.append(title);
+    column.addEventListener("dragover", event => {
+      if (draggedTask && !editing) event.preventDefault();
+    });
+    column.addEventListener("drop", event => {
+      if (!draggedTask || editing) return;
+      event.preventDefault();
+      const task = draggedTask;
+      const target = event.target.closest(".task");
+      if (target?.dataset.taskId === task.id) return;
+      const others = laneTasks.filter(item => item.id !== task.id);
+      let index = others.length;
+      if (target) {
+        const position = others.findIndex(item => item.id === target.dataset.taskId);
+        if (position !== -1) index = position + (event.clientY >= target.getBoundingClientRect().top + target.offsetHeight / 2 ? 1 : 0);
+      }
+      run(async () => {
+        await invoke("move_task", { taskId: task.id, laneId: lane.id, index });
+        await refresh();
+      });
+    });
     for (const task of laneTasks) {
       const row = document.createElement("article");
       row.className = "task";
+      row.dataset.taskId = task.id;
+      row.draggable = true;
+      row.addEventListener("dragstart", event => {
+        if (busy || editing || draggedTask) {
+          event.preventDefault();
+          return;
+        }
+        draggedTask = task;
+        event.dataTransfer.setData("text/plain", task.id);
+        event.dataTransfer.effectAllowed = "move";
+      });
+      row.addEventListener("dragend", () => { draggedTask = null; });
       const id = document.createElement("span");
       id.className = "task-id";
       id.textContent = `${project.key}-${task.number}`;
@@ -68,7 +102,37 @@ async function refresh() {
       const edit = document.createElement("button");
       edit.textContent = "Rename";
       edit.addEventListener("click", () => editTask(row, project.id, task));
-      row.append(id, label, edit);
+      const move = document.createElement("select");
+      move.setAttribute("aria-label", `Move ${project.key}-${task.number} to lane`);
+      for (const destination of allLanes) {
+        const option = document.createElement("option");
+        option.value = destination.id;
+        option.textContent = destination.name;
+        move.append(option);
+      }
+      move.value = task.lane_id;
+      move.addEventListener("change", () => {
+        if (busy || editing || draggedTask) {
+          move.value = task.lane_id;
+          return;
+        }
+        run(async () => {
+          try {
+            await invoke("move_task", { taskId: task.id, laneId: move.value, index: LAST_POSITION });
+          } catch (reason) {
+            move.value = task.lane_id;
+            throw reason;
+          }
+          const restoreFocus = document.activeElement === move;
+          await refresh();
+          if (restoreFocus) {
+            const label = move.getAttribute("aria-label");
+            [...document.querySelectorAll("#tasks select")]
+              .find(element => element.getAttribute("aria-label") === label)?.focus();
+          }
+        });
+      });
+      row.append(id, label, edit, move);
       column.append(row);
     }
     tasks.append(column);
@@ -76,7 +140,7 @@ async function refresh() {
 }
 
 function editTask(row, projectId, task) {
-  if (busy || editing) return;
+  if (busy || editing || draggedTask) return;
   setEditing(true);
   const form = document.createElement("form");
   const input = document.createElement("input");
@@ -142,7 +206,7 @@ run(async () => {
   await refresh();
 });
 setInterval(() => {
-  if (editing || document.activeElement?.tagName === "INPUT") return;
+  if (editing || draggedTask || ["INPUT", "SELECT"].includes(document.activeElement?.tagName)) return;
   run(async () => {
     const version = await invoke("data_version");
     if (version !== seenVersion) {

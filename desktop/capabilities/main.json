@@ -8,6 +8,7 @@
     "allow-data-version",
     "allow-create-project",
     "allow-create-task",
-    "allow-rename-task"
+    "allow-rename-task",
+    "allow-move-task"
   ]
 }

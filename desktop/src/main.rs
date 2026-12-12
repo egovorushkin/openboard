@@ -92,6 +92,18 @@ fn rename_task(
     store.update_task(task).map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn move_task(
+    state: State<'_, Store>,
+    task_id: String,
+    lane_id: String,
+    index: u32,
+) -> Result<TaskItem, String> {
+    store(&state)?
+        .move_task(task_id, lane_id, index)
+        .map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(open_store())
@@ -102,7 +114,8 @@ fn main() {
             data_version,
             create_project,
             create_task,
-            rename_task
+            rename_task,
+            move_task
         ])
         .run(tauri::generate_context!())
         .expect("failed to run OpenBoard prototype");
