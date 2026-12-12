@@ -71,6 +71,13 @@ fn rename_lane(state: State<'_, Store>, lane_id: String, name: String) -> Result
 }
 
 #[tauri::command]
+fn move_lane(state: State<'_, Store>, lane_id: String, index: u32) -> Result<Vec<Lane>, String> {
+    store(&state)?
+        .move_lane(lane_id, index)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn delete_lane(
     state: State<'_, Store>,
     lane_id: String,
@@ -154,6 +161,7 @@ fn main() {
             create_project,
             create_lane,
             rename_lane,
+            move_lane,
             delete_lane,
             create_task,
             rename_task,

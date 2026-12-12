@@ -100,6 +100,40 @@ async function refresh() {
         remove.addEventListener("click", () => deleteLane(column, header, title, buttons, lane, target));
         buttons.push(remove);
       }
+      if (boardLanes.length > 1) {
+        const order = document.createElement("select");
+        order.className = "lane-order";
+        order.dataset.laneId = lane.id;
+        order.setAttribute("aria-label", `Move ${lane.name} lane`);
+        for (const [value, text, disabled] of [
+          ["", "Move lane", false],
+          ["left", "Move left", index === 0],
+          ["right", "Move right", index === boardLanes.length - 1]
+        ]) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = text;
+          option.disabled = disabled;
+          order.append(option);
+        }
+        order.value = "";
+        order.addEventListener("change", () => {
+          const direction = order.value;
+          order.value = "";
+          const offset = direction === "left" ? -1 : direction === "right" ? 1 : 0;
+          if (!offset || index + offset < 0 || index + offset >= boardLanes.length || busy || editing || drag) return;
+          run(async () => {
+            const restoreFocus = document.activeElement === order;
+            await invoke("move_lane", { laneId: lane.id, index: index + offset });
+            await refresh();
+            if (restoreFocus) {
+              [...document.querySelectorAll("#tasks .lane-order")]
+                .find(element => element.dataset.laneId === lane.id)?.focus();
+            }
+          });
+        });
+        buttons.push(order);
+      }
     }
     rename.addEventListener("click", () => renameLane(header, title, buttons, lane));
     header.append(title, ...buttons);

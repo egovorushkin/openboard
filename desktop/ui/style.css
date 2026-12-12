@@ -28,7 +28,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .lane-header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
 .lane h4 { margin: 3px 4px 12px; font-size: 14px; }
 .lane-header h4 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.lane-rename, .lane-delete { font-size: 12px; }
+.lane-rename, .lane-delete { font-size: 12px; padding: 5px 6px; }
+.lane-order { width: 100%; font-size: 12px; margin-bottom: 8px; }
 .lane-rename-form { width: 100%; margin-bottom: 8px; }
 .lane-rename-form input { width: 100%; }
 .lane-delete-form { width: 100%; margin-bottom: 8px; }

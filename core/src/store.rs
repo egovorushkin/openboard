@@ -296,18 +296,18 @@ impl ProjectStore {
     /// Moves a board lane to `index` among the board lanes (the backlog is not counted).
     pub fn move_lane(&self, id: String, index: u32) -> Result<Vec<Lane>, CoreError> {
         let mut connection = self.connection();
-        let lane = db::lane(&connection, &id)?;
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let lane = db::lane(&transaction, &id)?;
         if lane.status == TaskStatus::Backlog {
             return Err(CoreError::invalid("The backlog is not on the board."));
         }
-        let lanes = db::lanes(&connection, &lane.project_id)?;
+        let lanes = db::lanes(&transaction, &lane.project_id)?;
         let (backlog, board): (Vec<Lane>, Vec<Lane>) =
             lanes.into_iter().partition(|lane| lane.status == TaskStatus::Backlog);
         let mut board: Vec<String> = board.into_iter().map(|lane| lane.id).filter(|other| *other != id).collect();
         board.insert((index as usize).min(board.len()), id);
         let order: Vec<String> = backlog.into_iter().map(|lane| lane.id).chain(board).collect();
 
-        let transaction = connection.transaction()?;
         db::set_lane_order(&transaction, &order)?;
         let lanes = db::lanes(&transaction, &lane.project_id)?;
         transaction.commit()?;
@@ -927,6 +927,42 @@ mod tests {
         assert_eq!(lane_names(&store, &project), ["Backlog", "Done", "To Do", "In Progress"]);
         let backlog = lane(&store, &project, TaskStatus::Backlog);
         assert!(matches!(store.move_lane(backlog.id, 2), Err(CoreError::InvalidInput { .. })));
+    }
+
+    #[test]
+    fn moving_a_lane_preserves_a_concurrent_lane_reorder() {
+        let dir = std::env::temp_dir().join(format!("openboard-lane-order-test-{}", db::new_id()));
+        let path = dir.join("store.sqlite").to_string_lossy().into_owned();
+        let writer = ProjectStore::open(path.clone()).unwrap();
+        let mover = ProjectStore::open(path).unwrap();
+        let project = writer.create_project("Website".into()).unwrap();
+        let backlog = lane(&writer, &project, TaskStatus::Backlog);
+        let todo = lane(&writer, &project, TaskStatus::Todo);
+        let doing = lane(&writer, &project, TaskStatus::Doing);
+        let done = lane(&writer, &project, TaskStatus::Done);
+
+        let mut connection = writer.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+        db::set_lane_order(&transaction, &[backlog.id, done.id, todo.id, doing.id.clone()]).unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (finished_tx, finished_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            finished_tx.send(mover.move_lane(doing.id, 0)).unwrap();
+        });
+        started_rx.recv().unwrap();
+        assert!(matches!(
+            finished_rx.recv_timeout(std::time::Duration::from_millis(250)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
+        transaction.commit().unwrap();
+        drop(connection);
+        finished_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap();
+        thread.join().unwrap();
+
+        assert_eq!(lane_names(&writer, &project), ["Backlog", "In Progress", "Done", "To Do"]);
+        drop(writer);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

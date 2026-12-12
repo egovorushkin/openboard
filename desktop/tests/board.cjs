@@ -33,6 +33,8 @@ let createError = false;
 let laneError = false;
 let renameLaneError = false;
 let deleteLaneError = false;
+let reorderError = false;
+let lastReorder;
 let lastDelete;
 let lastCreate;
 let lastLane;
@@ -74,6 +76,16 @@ const context = vm.createContext({
       });
       lanes.splice(lanes.indexOf(source), 1);
       return;
+    }
+    if (command === "move_lane") {
+      if (reorderError) throw new Error("Cannot reorder lane");
+      lastReorder = args;
+      const lane = lanes.find(item => item.id === args.laneId);
+      if (!lane || lane.status === "backlog") throw new Error("Invalid lane");
+      lanes.splice(lanes.indexOf(lane), 1);
+      const backlogCount = lanes.filter(item => item.status === "backlog").length;
+      lanes.splice(backlogCount + args.index, 0, lane);
+      return lanes;
     }
     if (command === "create_task") {
       lastCreate = args;
@@ -295,4 +307,31 @@ const context = vm.createContext({
   form.listeners.keydown({ key: "Escape", preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lanes.length, 2);
+
+  lanes.push({ id: "c", name: "Review", status: "doing" }, { id: "d", name: "Done", status: "done" });
+  await vm.runInContext("refresh()", context);
+  const laneOrder = index => elements["#tasks"].children[index].children[0].children.at(-1);
+  assert.equal(elements["#tasks"].children[0].children[0].children.length, 2);
+  assert.equal(laneOrder(1).attributes["aria-label"], "Move Custom lane");
+  assert.equal(laneOrder(1).children[1].disabled, true);
+  assert.equal(laneOrder(3).children[2].disabled, true);
+  laneOrder(2).value = "left";
+  reorderError = true;
+  laneOrder(2).listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#error"].textContent, /Cannot reorder lane/);
+  assert.equal(laneOrder(2).value, "");
+  assert.equal(lanes[2].id, "c");
+  reorderError = false;
+  laneOrder(2).value = "left";
+  laneOrder(2).listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lastReorder.laneId, "c");
+  assert.equal(lastReorder.index, 0);
+  assert.deepEqual(lanes.map(lane => lane.id), ["a", "c", "b", "d"]);
+  assert.equal(tasks.at(-1).lane_id, "b");
+  laneOrder(1).value = "right";
+  laneOrder(1).listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(lanes.map(lane => lane.id), ["a", "b", "c", "d"]);
 })().catch(error => { console.error(error); process.exitCode = 1; });
