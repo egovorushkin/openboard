@@ -170,6 +170,42 @@ fn create_project(state: State<'_, Store>, name: String) -> Result<Project, Stri
 }
 
 #[tauri::command]
+fn all_projects(state: State<'_, Store>) -> Result<Vec<Project>, String> {
+    store(&state)?
+        .projects(true)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn update_project_details(
+    state: State<'_, Store>,
+    original: Project,
+    draft: Project,
+) -> Result<Project, String> {
+    store(&state)?
+        .update_project_details(original, draft)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn set_project_archived(
+    state: State<'_, Store>,
+    id: String,
+    archived: bool,
+) -> Result<Project, String> {
+    store(&state)?
+        .set_project_archived(id, archived)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn move_project(state: State<'_, Store>, id: String, index: u32) -> Result<Vec<Project>, String> {
+    store(&state)?
+        .move_project(id, index)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn create_lane(state: State<'_, Store>, project_id: String, name: String) -> Result<Lane, String> {
     store(&state)?
         .create_lane(project_id, name, TaskStatus::Doing)
@@ -310,6 +346,10 @@ fn main() {
             lanes,
             data_version,
             create_project,
+            all_projects,
+            update_project_details,
+            set_project_archived,
+            move_project,
             create_lane,
             rename_lane,
             set_lane_status,

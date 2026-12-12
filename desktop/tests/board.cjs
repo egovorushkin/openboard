@@ -26,6 +26,8 @@ class Element {
 
 const elements = Object.fromEntries(
   ["#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
+    "#manage-projects", "#projects-dialog", "#projects-error", "#projects-list", "#projects-actions", "#projects-retry",
+    "#projects-close", "#project-editor", "#edit-project-name", "#edit-project-key", "#edit-project-notes", "#project-edit-cancel",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
     "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-module", "#details-labels", "#details-cancel", "#details-save",
     "#details-archive", "#details-history", "#history-content", "#archive-open", "#archive-dialog",
@@ -38,7 +40,7 @@ const elements = Object.fromEntries(
     "#category-color-label", "#category-description", "#category-description-label", "#category-cancel"]
     .map(id => [id, new Element()])
 );
-const project = { id: "p", name: "Project", key: "P" };
+const project = { id: "p", name: "Project", key: "P", notes: "", archived: false };
 const allProjects = [project];
 const labels = [{ id: "label", project_id: "p", name: "Design", color: "blue" }];
 const modules = [{ id: "module", project_id: "p", name: "Launch", description: "" }, { id: "other-module", project_id: "p", name: "Later", description: "" }];
@@ -65,6 +67,8 @@ let archiveError = false;
 let archiveListError = false;
 let restoreError = false;
 let categoryError = false;
+let projectError = false;
+let projectRefreshError = false;
 let detailsWait;
 let lastDetails;
 let lastStatus;
@@ -83,7 +87,28 @@ const documentListeners = {};
 const context = vm.createContext({
   window: { localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, value) },
     __TAURI__: { core: { invoke: async (command, args) => {
-    if (command === "projects") return allProjects;
+    if (command === "projects") return allProjects.filter(item => !item.archived);
+    if (command === "all_projects") {
+      if (projectRefreshError) throw new Error("Cannot load projects");
+      return allProjects.map(item => ({ ...item }));
+    }
+    if (command === "update_project_details") {
+      if (projectError) throw new Error("Cannot save project");
+      const item = allProjects.find(entry => entry.id === args.original.id);
+      Object.assign(item, args.draft);
+      return item;
+    }
+    if (command === "set_project_archived") {
+      const item = allProjects.find(entry => entry.id === args.id);
+      item.archived = args.archived;
+      return item;
+    }
+    if (command === "move_project") {
+      const item = allProjects.find(entry => entry.id === args.id);
+      allProjects.splice(allProjects.indexOf(item), 1);
+      allProjects.splice(args.index, 0, item);
+      return allProjects;
+    }
     if (command === "search") return searchHandler(args.query);
     if (command === "lanes") return lanes;
     if (command === "labels") return labels.filter(label => label.project_id === args.projectId);
@@ -808,6 +833,49 @@ const context = vm.createContext({
   const chips = assignmentRow.children[4].children;
   assert.deepEqual(chips.map(chip => chip.textContent), ["User Experience", "Release", "Later"]);
   assert.equal(chips[1].className, "label-chip color-red");
+  elements["#manage-projects"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#projects-dialog"].open, true);
+  let projectRow = elements["#projects-list"].children[0].children[1];
+  assert.equal(projectRow.children[1].disabled, true);
+  projectRow.children[2].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(allProjects.map(item => item.id), ["other", "p"]);
+  projectRow = elements["#projects-list"].children[0].children[2];
+  projectRow.children[1].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(allProjects.map(item => item.id), ["p", "other"]);
+  projectRow = elements["#projects-list"].children[0].children[1];
+  projectRow.children[3].listeners.click();
+  elements["#edit-project-name"].value = "Renamed";
+  elements["#edit-project-key"].value = "NEW";
+  elements["#edit-project-notes"].value = "Description";
+  projectError = true;
+  elements["#project-editor"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#projects-error"].textContent, /Cannot save/);
+  assert.equal(elements["#edit-project-notes"].value, "Description");
+  projectError = false;
+  elements["#project-editor"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(project.name, "Renamed");
+  assert.equal(project.notes, "Description");
+  projectRow = elements["#projects-list"].children[0].children[1];
+  projectRefreshError = true;
+  projectRow.children[4].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(project.archived, true);
+  assert.match(elements["#projects-error"].textContent, /Saved, but could not refresh/);
+  assert.equal(elements["#projects-list"].inert, true);
+  projectRefreshError = false;
+  elements["#projects-retry"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  elements["#projects-list"].children[1].children[1].children[1].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(project.archived, false);
+  elements["#projects-close"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#heading"].textContent, "Renamed");
   elements["#view-layout"].value = "board";
   elements["#show-backlog"].checked = true;
   elements["#done-window"].value = "7";

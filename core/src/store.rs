@@ -135,17 +135,17 @@ impl ProjectStore {
     /// their place after them.
     pub fn move_project(&self, id: String, index: u32) -> Result<Vec<Project>, CoreError> {
         let mut connection = self.connection();
-        let project = db::project(&connection, &id)?;
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let project = db::project(&transaction, &id)?;
         if project.archived {
             return Err(CoreError::invalid("Archived projects are not in the sidebar."));
         }
         let (archived, mut active): (Vec<Project>, Vec<Project>) =
-            db::projects(&connection, true)?.into_iter().partition(|project| project.archived);
+            db::projects(&transaction, true)?.into_iter().partition(|project| project.archived);
         active.retain(|other| other.id != id);
         active.insert((index as usize).min(active.len()), project);
         let order: Vec<String> = active.into_iter().chain(archived).map(|project| project.id).collect();
 
-        let transaction = connection.transaction()?;
         db::set_project_order(&transaction, &order)?;
         let projects = db::projects(&transaction, false)?;
         transaction.commit()?;
@@ -201,9 +201,11 @@ impl ProjectStore {
     }
 
     pub fn set_project_archived(&self, id: String, archived: bool) -> Result<Project, CoreError> {
-        let connection = self.connection();
-        let project = Project { archived, ..db::project(&connection, &id)? };
-        db::upsert_project(&connection, &project)?;
+        let mut connection = self.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let project = Project { archived, ..db::project(&transaction, &id)? };
+        db::upsert_project(&transaction, &project)?;
+        transaction.commit()?;
         Ok(project)
     }
 
@@ -625,6 +627,28 @@ impl ProjectStore {
 }
 
 impl ProjectStore {
+    /// Applies changes to project details without overwriting concurrent edits.
+    pub fn update_project_details(&self, original: Project, draft: Project) -> Result<Project, CoreError> {
+        if original.id != draft.id {
+            return Err(CoreError::invalid("This project no longer matches the original."));
+        }
+        let mut connection = self.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut current = db::project(&transaction, &original.id)?;
+        if current.archived {
+            return Err(CoreError::invalid("This project was archived. Copy your edits before closing."));
+        }
+        merge_edited_field(&mut current.name, original.name, required_text(&draft.name, "Project name")?)?;
+        merge_edited_field(&mut current.key, original.key, normalized_key(&draft.key)?)?;
+        merge_edited_field(&mut current.notes, original.notes, draft.notes)?;
+        if db::key_is_taken(&transaction, &current.key, &current.id)? {
+            return Err(CoreError::invalid(format!("Another project already uses the key {}.", current.key)));
+        }
+        db::upsert_project(&transaction, &current)?;
+        transaction.commit()?;
+        Ok(current)
+    }
+
     /// Applies changes to a label without overwriting concurrent edits.
     pub fn update_label_details(&self, original: TaskLabel, draft: TaskLabel) -> Result<TaskLabel, CoreError> {
         let mut connection = self.connection();
@@ -909,6 +933,37 @@ mod tests {
         store.create_project("Book".into()).unwrap();
         let names: Vec<_> = store.projects(false).unwrap().into_iter().map(|p| p.name).collect();
         assert_eq!(names, ["Website", "Book"]);
+    }
+
+    #[test]
+    fn project_details_merge_external_changes_and_reject_conflicts() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let other = store.create_project("Other".into()).unwrap();
+        let task = store.create_task(lane(&store, &project, TaskStatus::Todo).id, "Task".into(), false).unwrap();
+        let changed = store.update_project(Project { notes: "External".into(), ..project.clone() }).unwrap();
+        let saved = store
+            .update_project_details(
+                project.clone(),
+                Project { name: "Renamed".into(), key: "new".into(), ..project.clone() },
+            )
+            .unwrap();
+        assert_eq!((saved.name.as_str(), saved.key.as_str(), saved.notes.as_str()), ("Renamed", "NEW", "External"));
+        assert_eq!(saved.theme_colors, changed.theme_colors);
+        assert!(store.update_project_details(project.clone(), Project { notes: "Mine".into(), ..project }).is_err());
+        assert!(
+            store
+                .update_project_details(
+                    saved.clone(),
+                    Project { key: other.key, name: "Must not save".into(), ..saved.clone() }
+                )
+                .is_err()
+        );
+        assert_eq!(store.projects(false).unwrap()[0], saved);
+        store.set_project_archived(saved.id.clone(), true).unwrap();
+        assert!(store.update_project_details(saved.clone(), Project { name: "Lost".into(), ..saved.clone() }).is_err());
+        store.set_project_archived(saved.id.clone(), false).unwrap();
+        assert_eq!(store.tasks(saved.id).unwrap(), [task]);
     }
 
     #[test]

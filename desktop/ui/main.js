@@ -9,6 +9,18 @@ const workHeading = document.querySelector("#work-heading");
 const work = document.querySelector("#work");
 const error = document.querySelector("#error");
 const projectForm = document.querySelector("#project-form");
+const manageProjects = document.querySelector("#manage-projects");
+const projectsDialog = document.querySelector("#projects-dialog");
+const projectsError = document.querySelector("#projects-error");
+const projectsList = document.querySelector("#projects-list");
+const projectsActions = document.querySelector("#projects-actions");
+const projectsRetry = document.querySelector("#projects-retry");
+const projectsClose = document.querySelector("#projects-close");
+const projectEditor = document.querySelector("#project-editor");
+const editProjectName = document.querySelector("#edit-project-name");
+const editProjectKey = document.querySelector("#edit-project-key");
+const editProjectNotes = document.querySelector("#edit-project-notes");
+const projectEditCancel = document.querySelector("#project-edit-cancel");
 const taskForm = document.querySelector("#task-form");
 const viewLayout = document.querySelector("#view-layout");
 const filterKind = document.querySelector("#filter-kind");
@@ -69,6 +81,7 @@ const labelColors = ["indigo", "blue", "teal", "green", "yellow", "orange", "red
 const LAST_POSITION = 0xffffffff;
 let selectedProject = null;
 let currentProject = null;
+let projectDraft = null;
 let seenVersion = null;
 let editing = false;
 let busy = false;
@@ -150,6 +163,12 @@ document.addEventListener("keydown", event => {
       if (categoryDraft) closeCategoryEditor();
       else run(closeCategories);
     }
+  } else if (event.key === "Escape" && projectsDialog.open) {
+    event.preventDefault();
+    if (!busy) {
+      if (projectDraft) closeProjectEditor();
+      else run(closeProjects);
+    }
   } else if (event.key === "Escape" && archiveProject) {
     event.preventDefault();
     if (!busy) run(closeArchive);
@@ -169,7 +188,7 @@ function showError(message) {
 
 function setEditing(value) {
   editing = value;
-  for (const element of document.querySelectorAll("nav button, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
+  for (const element of document.querySelectorAll("nav button, #manage-projects, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
     if (value) {
       disabledBeforeEditing.set(element, element.disabled);
       element.disabled = true;
@@ -179,6 +198,177 @@ function setEditing(value) {
     }
   }
 }
+
+function renderProjects(items) {
+  projectsList.replaceChildren();
+  for (const [title, list] of [["Active projects", items.filter(item => !item.archived)],
+    ["Archived projects", items.filter(item => item.archived)]]) {
+    const section = document.createElement("section");
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+    section.append(heading);
+    if (!list.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "None.";
+      section.append(empty);
+    }
+    list.forEach((project, index) => {
+      const row = document.createElement("div");
+      row.className = "category-row";
+      const name = document.createElement("strong");
+      name.textContent = `${project.name} (${project.key})`;
+      row.append(name);
+      const addButton = (text, label, action, disabled = false) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = text;
+        button.setAttribute("aria-label", `${label} ${project.name}`);
+        button.dataset.projectId = project.id;
+        button.dataset.action = label;
+        button.disabled = disabled;
+        button.addEventListener("click", action);
+        row.append(button);
+      };
+      if (!project.archived) {
+        addButton("↑", "Move up", () => changeProject("move_project", { id: project.id, index: index - 1 }, "Move up"), index === 0);
+        addButton("↓", "Move down", () => changeProject("move_project", { id: project.id, index: index + 1 }, "Move down"), index === list.length - 1);
+        addButton("Edit", "Edit", () => openProjectEditor(project));
+      }
+      addButton(project.archived ? "Restore" : "Archive", project.archived ? "Restore" : "Archive",
+        () => changeProject("set_project_archived", { id: project.id, archived: !project.archived },
+          project.archived ? "Archive" : "Restore"));
+      section.append(row);
+    });
+    projectsList.append(section);
+  }
+}
+
+async function loadProjects() {
+  renderProjects(await invoke("all_projects"));
+  projectsList.inert = false;
+  projectsRetry.hidden = true;
+}
+
+function openProjectEditor(project) {
+  if (busy) return;
+  projectDraft = project;
+  projectsError.hidden = true;
+  projectsList.hidden = projectsActions.hidden = true;
+  projectEditor.hidden = false;
+  editProjectName.value = project.name;
+  editProjectKey.value = project.key;
+  editProjectNotes.value = project.notes;
+  editProjectName.focus();
+}
+
+function closeProjectEditor() {
+  projectDraft = null;
+  projectEditor.hidden = true;
+  projectsList.hidden = projectsActions.hidden = false;
+  projectsError.hidden = true;
+}
+
+function changeProject(command, args, focusAction) {
+  if (busy) return;
+  run(async () => {
+    projectsError.hidden = true;
+    projectsList.inert = projectsClose.disabled = true;
+    let saved = false;
+    try {
+      await invoke(command, args);
+      saved = true;
+      await loadProjects();
+      const buttons = [...document.querySelectorAll("#projects-list button")].filter(button => button.dataset.projectId === args.id);
+      (buttons.find(button => button.dataset.action === focusAction && !button.disabled) ||
+        buttons.find(button => button.dataset.action === "Edit") || buttons[0])?.focus();
+    } catch (reason) {
+      projectsError.textContent = saved ? `Saved, but could not refresh: ${reason}` : String(reason);
+      projectsError.hidden = false;
+      if (saved) projectsRetry.hidden = false;
+    } finally {
+      projectsList.inert = saved && !projectsRetry.hidden;
+      projectsClose.disabled = false;
+    }
+  });
+}
+
+manageProjects.addEventListener("click", () => {
+  if (busy || editing || drag) return;
+  closeMenu();
+  projectsError.hidden = true;
+  projectsRetry.hidden = true;
+  projectsList.inert = true;
+  projectsList.replaceChildren();
+  projectsDialog.showModal();
+  setEditing(true);
+  projectsClose.focus();
+  run(async () => {
+    try {
+      await loadProjects();
+    } catch (reason) {
+      projectsError.textContent = `Could not load projects: ${reason}`;
+      projectsError.hidden = false;
+      projectsRetry.hidden = false;
+    }
+  });
+});
+
+async function closeProjects() {
+  projectsDialog.close();
+  setEditing(false);
+  await refresh();
+  manageProjects.focus();
+}
+
+projectsClose.addEventListener("click", () => { if (!busy) run(closeProjects); });
+projectsDialog.addEventListener("cancel", event => {
+  event.preventDefault();
+  if (!busy) {
+    if (projectDraft) closeProjectEditor();
+    else run(closeProjects);
+  }
+});
+projectEditCancel.addEventListener("click", closeProjectEditor);
+projectsRetry.addEventListener("click", () => run(async () => {
+  projectsError.hidden = true;
+  projectsRetry.disabled = projectsClose.disabled = true;
+  try {
+    await loadProjects();
+  } catch (reason) {
+    projectsError.textContent = `Could not refresh: ${reason}`;
+    projectsError.hidden = false;
+  } finally {
+    projectsRetry.disabled = projectsClose.disabled = false;
+  }
+}));
+
+projectEditor.addEventListener("submit", event => {
+  event.preventDefault();
+  if (!projectDraft || busy) return;
+  run(async () => {
+    projectEditor.inert = true;
+    projectsError.hidden = true;
+    let saved = false;
+    try {
+      await invoke("update_project_details", {
+        original: projectDraft,
+        draft: { ...projectDraft, name: editProjectName.value, key: editProjectKey.value, notes: editProjectNotes.value }
+      });
+      saved = true;
+      closeProjectEditor();
+      await loadProjects();
+    } catch (reason) {
+      projectsError.textContent = saved ? `Saved, but could not refresh: ${reason}` : String(reason);
+      projectsError.hidden = false;
+      if (saved) {
+        projectsList.inert = true;
+        projectsRetry.hidden = false;
+      }
+    } finally {
+      projectEditor.inert = false;
+    }
+  });
+});
 
 async function refresh() {
   const allProjects = await invoke("projects");

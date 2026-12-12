@@ -13,6 +13,7 @@
     <button id="search-open" type="button" aria-keyshortcuts="Control+K Meta+K">Search… (Ctrl+K)</button>
     <p class="subtitle">Projects</p>
     <nav id="projects" aria-label="Projects"></nav>
+    <button id="manage-projects" type="button">Manage projects</button>
     <form id="project-form">
       <label for="project-name">New project</label>
       <input id="project-name" required>
@@ -59,6 +60,28 @@
       <div id="tasks" class="board" aria-label="Board"></div>
     </section>
   </main>
+  <dialog id="projects-dialog" aria-labelledby="projects-heading">
+    <header class="details-header"><h2 id="projects-heading">Manage projects</h2></header>
+    <p id="projects-error" role="alert" hidden></p>
+    <div id="projects-list"></div>
+    <form id="project-editor" hidden>
+      <h3>Edit project</h3>
+      <label for="edit-project-name">Name</label>
+      <input id="edit-project-name" required>
+      <label for="edit-project-key">Key</label>
+      <input id="edit-project-key" required>
+      <label for="edit-project-notes">Description</label>
+      <textarea id="edit-project-notes" rows="3"></textarea>
+      <div class="details-actions">
+        <button id="project-edit-cancel" type="button">Cancel</button>
+        <button type="submit">Save</button>
+      </div>
+    </form>
+    <div id="projects-actions" class="details-actions">
+      <button id="projects-retry" type="button" hidden>Retry refresh</button>
+      <button id="projects-close" type="button">Close</button>
+    </div>
+  </dialog>
   <dialog id="search-dialog" aria-labelledby="search-heading">
     <header class="details-header"><h2 id="search-heading">Search projects and work items</h2></header>
     <label for="search-query">Search</label>
