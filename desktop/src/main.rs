@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use openboard_core::{
-    Lane, Module, NewProject, Pin, PinKind, Project, ProjectStore, TaskChange, TaskItem, TaskLabel,
-    TaskStatus,
+    ImportMode, ImportSummary, Lane, Module, NewProject, Pin, PinKind, Project, ProjectStore,
+    TaskChange, TaskItem, TaskLabel, TaskStatus,
 };
 use tauri::State;
 
@@ -250,6 +250,40 @@ fn move_project(state: State<'_, Store>, id: String, index: u32) -> Result<Vec<P
 }
 
 #[tauri::command]
+fn export_data(state: State<'_, Store>) -> Result<String, String> {
+    store(&state)?
+        .export_json()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn export_project(state: State<'_, Store>, project_id: String) -> Result<String, String> {
+    store(&state)?
+        .export_project_json(project_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn import_data(
+    state: State<'_, Store>,
+    json: String,
+    mode: String,
+) -> Result<ImportSummary, String> {
+    let mode = parse_import_mode(&mode)?;
+    store(&state)?
+        .import_json(json, mode)
+        .map_err(|error| error.to_string())
+}
+
+fn parse_import_mode(mode: &str) -> Result<ImportMode, String> {
+    match mode {
+        "merge" => Ok(ImportMode::Merge),
+        "replace" => Ok(ImportMode::Replace),
+        _ => Err("Import mode must be merge or replace.".to_string()),
+    }
+}
+
+#[tauri::command]
 fn create_lane(state: State<'_, Store>, project_id: String, name: String) -> Result<Lane, String> {
     store(&state)?
         .create_lane(project_id, name, TaskStatus::Doing)
@@ -399,6 +433,9 @@ fn main() {
             update_project_details,
             set_project_archived,
             move_project,
+            export_data,
+            export_project,
+            import_data,
             create_lane,
             rename_lane,
             set_lane_status,
@@ -416,6 +453,13 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn import_modes_are_limited_to_merge_and_replace() {
+        assert_eq!(parse_import_mode("merge").unwrap(), ImportMode::Merge);
+        assert_eq!(parse_import_mode("replace").unwrap(), ImportMode::Replace);
+        assert!(parse_import_mode("invalid").is_err());
+    }
 
     #[test]
     fn renaming_a_lane_preserves_its_status_and_tasks() {

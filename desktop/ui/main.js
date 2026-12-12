@@ -34,6 +34,10 @@ const projectsList = document.querySelector("#projects-list");
 const projectsActions = document.querySelector("#projects-actions");
 const projectsRetry = document.querySelector("#projects-retry");
 const projectsClose = document.querySelector("#projects-close");
+const exportData = document.querySelector("#export-data");
+const importMerge = document.querySelector("#import-merge");
+const importReplace = document.querySelector("#import-replace");
+const importFile = document.querySelector("#import-file");
 const projectEditor = document.querySelector("#project-editor");
 const editProjectName = document.querySelector("#edit-project-name");
 const editProjectKey = document.querySelector("#edit-project-key");
@@ -613,6 +617,7 @@ function renderProjects(items) {
         addButton("↑", "Move up", () => changeProject("move_project", { id: project.id, index: index - 1 }, "Move up"), index === 0);
         addButton("↓", "Move down", () => changeProject("move_project", { id: project.id, index: index + 1 }, "Move down"), index === list.length - 1);
         addButton("Edit", "Edit", () => openProjectEditor(project));
+        addButton("Export", "Export", () => exportProject(project));
       }
       addButton(project.archived ? "Restore" : "Archive", project.archived ? "Restore" : "Archive",
         () => changeProject("set_project_archived", { id: project.id, archived: !project.archived },
@@ -627,6 +632,72 @@ async function loadProjects() {
   renderProjects(await invoke("all_projects"));
   projectsList.inert = false;
   projectsRetry.hidden = true;
+}
+
+function downloadJson(json, name) {
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+async function exportProject(project) {
+  if (busy) return;
+  projectsError.hidden = true;
+  try {
+    downloadJson(await invoke("export_project", { projectId: project.id }), `${project.key.toLowerCase()}-openboard.json`);
+  } catch (reason) {
+    projectsError.textContent = `Could not export project: ${reason}`;
+    projectsError.hidden = false;
+  }
+}
+
+exportData.addEventListener("click", () => run(async () => {
+  projectsError.hidden = true;
+  try {
+    downloadJson(await invoke("export_data"), "openboard.json");
+  } catch (reason) {
+    projectsError.textContent = `Could not export data: ${reason}`;
+    projectsError.hidden = false;
+  }
+}));
+
+let importMode = "merge";
+function chooseImport(mode) {
+  if (busy) return;
+  if (mode === "replace" && !window.confirm("Replace all local OpenBoard data with this file?")) return;
+  importMode = mode;
+  importFile.value = "";
+  importFile.click();
+}
+
+importMerge.addEventListener("click", () => chooseImport("merge"));
+importReplace.addEventListener("click", () => chooseImport("replace"));
+importFile.addEventListener("change", () => run(async () => {
+  const file = importFile.files?.[0];
+  if (!file) return;
+  projectsError.hidden = true;
+  transferActionsDisabled(true);
+  try {
+    const summary = await invoke("import_data", { json: await file.text(), mode: importMode });
+    await loadProjects();
+    await refresh();
+    projectsError.textContent = `Imported ${summary.projects} projects and ${summary.tasks} work items.`;
+    projectsError.hidden = false;
+  } catch (reason) {
+    projectsError.textContent = `Could not import data: ${reason}`;
+    projectsError.hidden = false;
+  } finally {
+    transferActionsDisabled(false);
+  }
+}));
+
+function transferActionsDisabled(disabled) {
+  exportData.disabled = importMerge.disabled = importReplace.disabled = projectsClose.disabled = disabled;
+  projectsList.inert = disabled;
 }
 
 function openProjectEditor(project) {

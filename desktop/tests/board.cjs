@@ -38,6 +38,7 @@ const elements = Object.fromEntries(
     "#home-open", "#home", "#overview", "#project-tabs", "#overview-open", "#board-open",
     "#manage-projects", "#projects-dialog", "#projects-error", "#projects-list", "#projects-actions", "#projects-retry",
     "#projects-close", "#project-editor", "#edit-project-name", "#edit-project-key", "#edit-project-notes", "#edit-project-icon", "#project-edit-cancel",
+    "#export-data", "#import-merge", "#import-replace", "#import-file",
     "#edit-theme-mode", "#edit-theme-count", "#edit-theme-intensity", "#edit-theme-grain",
     "#theme-color-1", "#theme-color-2", "#theme-color-3", "#theme-color-label-1", "#theme-color-label-2", "#theme-color-label-3",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
@@ -109,9 +110,12 @@ let poll;
 let versionCalls = 0;
 let searchHandler;
 let searchTimer;
+let lastExportProject;
+let lastImport;
 const documentListeners = {};
 const context = vm.createContext({
   window: { localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, value) },
+    confirm: () => true,
     __TAURI__: { core: { invoke: async (command, args) => {
     if (command === "projects") return allProjects.filter(item => !item.archived);
     if (command === "suggest_project_key") return suggestHandler(args.name);
@@ -124,6 +128,16 @@ const context = vm.createContext({
     if (command === "all_projects") {
       if (projectRefreshError) throw new Error("Cannot load projects");
       return allProjects.map(item => ({ ...item }));
+    }
+    if (command === "export_data") return JSON.stringify({ format: "openboard", projects: allProjects });
+    if (command === "export_project") {
+      lastExportProject = args.projectId;
+      return JSON.stringify({ format: "openboard", projects: [allProjects.find(item => item.id === args.projectId)] });
+    }
+    if (command === "import_data") {
+      lastImport = args;
+      if (args.json.includes("invalid")) throw new Error("Invalid export");
+      return { projects: 1, tasks: 2 };
     }
     if (command === "update_project_details") {
       if (projectError) throw new Error("Cannot save project");
@@ -291,6 +305,8 @@ const context = vm.createContext({
   setInterval: callback => { poll = callback; },
   setTimeout: callback => { searchTimer = callback; return 1; },
   clearTimeout: () => { searchTimer = null; },
+  Blob: class { constructor(parts) { this.parts = parts; } },
+  URL: { createObjectURL: () => "blob:test", revokeObjectURL: () => {} },
 });
 
 (async () => {
@@ -1052,9 +1068,20 @@ const context = vm.createContext({
   assert.equal(project.theme_intensity, 75);
   assert.equal(project.theme_grain, 60);
   assert.equal(elements["#sidebar"].style.colorScheme, "dark");
+  projectRow.children[4].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lastExportProject, "p");
+  elements["#export-data"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  elements["#import-merge"].listeners.click();
+  elements["#import-file"].files = [{ text: async () => JSON.stringify({ format: "openboard" }) }];
+  elements["#import-file"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lastImport.mode, "merge");
+  assert.match(elements["#projects-error"].textContent, /Imported 1 projects and 2 work items/);
   projectRow = elements["#projects-list"].children[0].children[1];
   projectRefreshError = true;
-  projectRow.children[4].listeners.click();
+  projectRow.children[5].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(project.archived, true);
   assert.match(elements["#projects-error"].textContent, /Saved, but could not refresh/);

@@ -82,6 +82,12 @@
   <dialog id="projects-dialog" aria-labelledby="projects-heading">
     <header class="details-header"><h2 id="projects-heading">Manage projects</h2></header>
     <p id="projects-error" role="alert" hidden></p>
+    <div id="transfer-actions" class="details-actions">
+      <button id="export-data" type="button">Export all</button>
+      <button id="import-merge" type="button">Import merge</button>
+      <button id="import-replace" type="button">Import replace</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
+    </div>
     <div id="projects-list"></div>
     <form id="project-editor" hidden>
       <h3>Edit project</h3>

@@ -98,7 +98,8 @@ lanes, changing what a lane counts as, deleting lanes with task reassignment, si
 work items and modules, a resizable and hideable sidebar with foldable sections, and refreshing
 external changes. Notes show a safe Markdown preview and can be edited directly. Project settings
 include sidebar colors, appearance, tint and grain; the controls differ from macOS. Existing macOS
-symbol icons are retained but are not rendered on Linux.
+symbol icons are retained but are not rendered on Linux. Manage projects also supports JSON export
+for all data or one project, plus merge and replace imports.
 It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
 the latest changes still need testing there. Windows has not been tested.
 Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases
