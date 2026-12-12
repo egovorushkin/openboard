@@ -5,6 +5,8 @@
     "allow-projects",
     "allow-search",
     "allow-tasks",
+    "allow-labels",
+    "allow-modules",
     "allow-archived-tasks",
     "allow-task-history",
     "allow-archive-task",

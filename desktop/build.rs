@@ -4,6 +4,8 @@ fn main() {
             "projects",
             "search",
             "tasks",
+            "labels",
+            "modules",
             "archived_tasks",
             "task_history",
             "archive_task",

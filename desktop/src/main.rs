@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use openboard_core::{
-    Lane, Priority, Project, ProjectStore, TaskChange, TaskItem, TaskKind, TaskStatus,
+    Lane, Module, Priority, Project, ProjectStore, TaskChange, TaskItem, TaskKind, TaskLabel,
+    TaskStatus,
 };
 use tauri::State;
 
@@ -43,6 +44,20 @@ fn search(state: State<'_, Store>, query: String) -> Result<SearchOutput, String
 fn tasks(state: State<'_, Store>, project_id: String) -> Result<Vec<TaskItem>, String> {
     store(&state)?
         .tasks(project_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn labels(state: State<'_, Store>, project_id: String) -> Result<Vec<TaskLabel>, String> {
+    store(&state)?
+        .labels(project_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn modules(state: State<'_, Store>, project_id: String) -> Result<Vec<Module>, String> {
+    store(&state)?
+        .modules(project_id)
         .map_err(|error| error.to_string())
 }
 
@@ -231,6 +246,8 @@ fn main() {
             projects,
             search,
             tasks,
+            labels,
+            modules,
             archived_tasks,
             task_history,
             archive_task,

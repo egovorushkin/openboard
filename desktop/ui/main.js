@@ -4,10 +4,21 @@ const invoke = window.__TAURI__.core.invoke;
 const projects = document.querySelector("#projects");
 const tasks = document.querySelector("#tasks");
 const heading = document.querySelector("#heading");
+const layoutHeading = document.querySelector("#layout-heading");
+const workHeading = document.querySelector("#work-heading");
 const work = document.querySelector("#work");
 const error = document.querySelector("#error");
 const projectForm = document.querySelector("#project-form");
 const taskForm = document.querySelector("#task-form");
+const viewLayout = document.querySelector("#view-layout");
+const filterKind = document.querySelector("#filter-kind");
+const filterPriority = document.querySelector("#filter-priority");
+const filterLabel = document.querySelector("#filter-label");
+const filterModule = document.querySelector("#filter-module");
+const clearFilters = document.querySelector("#clear-filters");
+const doneWindow = document.querySelector("#done-window");
+const showBacklog = document.querySelector("#show-backlog");
+const filterSummary = document.querySelector("#filter-summary");
 const searchOpen = document.querySelector("#search-open");
 const searchDialog = document.querySelector("#search-dialog");
 const searchQuery = document.querySelector("#search-query");
@@ -48,8 +59,26 @@ let detailsTask = null;
 let archiveProject = null;
 let searchRequest = 0;
 let searchTimer = null;
+let filterProject = null;
+let pendingViewUpdate = false;
+let pendingViewSave = false;
+let settingsError = null;
 const disabledBeforeEditing = new WeakMap();
 const historyRequests = new WeakMap();
+
+try {
+  const layout = window.localStorage.getItem("openboard.layout");
+  const backlog = window.localStorage.getItem("openboard.backlog");
+  const done = window.localStorage.getItem("openboard.doneWindow");
+  if (layout && !["board", "list"].includes(layout)) throw new Error("Invalid layout setting.");
+  if (backlog && !["true", "false"].includes(backlog)) throw new Error("Invalid backlog setting.");
+  if (done && !["all", "7", "30"].includes(done)) throw new Error("Invalid done-items setting.");
+  if (layout) viewLayout.value = layout;
+  if (backlog) showBacklog.checked = backlog === "true";
+  if (done) doneWindow.value = done;
+} catch (reason) {
+  settingsError = `Could not load view settings: ${reason}`;
+}
 
 function closeMenu(restoreFocus = false) {
   if (!openMenu) return;
@@ -68,6 +97,9 @@ function finishDrag() {
   if (previous.row.hasPointerCapture(previous.pointerId)) {
     previous.row.releasePointerCapture(previous.pointerId);
   }
+  Promise.resolve().then(() => {
+    if (pendingViewUpdate && !busy && !editing && !drag) run(updateView);
+  });
 }
 
 document.addEventListener("keydown", event => {
@@ -106,7 +138,7 @@ function showError(message) {
 
 function setEditing(value) {
   editing = value;
-  for (const element of document.querySelectorAll("nav button, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #tasks button, #tasks select")) {
+  for (const element of document.querySelectorAll("nav button, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
     if (value) {
       disabledBeforeEditing.set(element, element.disabled);
       element.disabled = true;
@@ -139,19 +171,42 @@ async function refresh() {
   work.hidden = !project;
   tasks.replaceChildren();
   if (!project) return;
-  const [allLanes, allTasks] = await Promise.all([
+  const [allLanes, allTasks, allLabels, allModules] = await Promise.all([
     invoke("lanes", { projectId: project.id }),
-    invoke("tasks", { projectId: project.id })
+    invoke("tasks", { projectId: project.id }),
+    invoke("labels", { projectId: project.id }),
+    invoke("modules", { projectId: project.id })
   ]);
+  const sameProject = filterProject === project.id;
+  if (!sameProject) filterKind.value = filterPriority.value = "";
+  updateFilterOptions(filterLabel, allLabels, "All labels", sameProject ? filterLabel.value : "");
+  updateFilterOptions(filterModule, allModules, "All modules", sameProject ? filterModule.value : "");
+  filterProject = project.id;
+  tasks.className = viewLayout.value === "list" ? "board list-view" : "board";
+  layoutHeading.textContent = workHeading.textContent = viewLayout.value === "list" ? "List" : "Board";
+  tasks.setAttribute("aria-label", layoutHeading.textContent);
+  const cutoff = doneWindow.value === "all" ? null : Date.now() - Number(doneWindow.value) * 86400000;
+  const visibleTasks = allTasks.filter(task => {
+    const lane = allLanes.find(item => item.id === task.lane_id);
+    if (!lane) return false;
+    if (viewLayout.value === "board" && !showBacklog.checked && lane.status === "backlog") return false;
+    if (filterKind.value && task.kind !== filterKind.value) return false;
+    if (filterPriority.value && task.priority !== filterPriority.value) return false;
+    if (filterLabel.value && !(task.label_ids || []).includes(filterLabel.value)) return false;
+    if (filterModule.value && task.module_id !== filterModule.value) return false;
+    return lane.status !== "done" || cutoff === null || task.completed_at == null || task.completed_at >= cutoff;
+  });
+  filterSummary.textContent = `Showing ${visibleTasks.length} of ${allTasks.length} work items.`;
   const boardLanes = allLanes.filter(lane => lane.status !== "backlog");
   for (const lane of allLanes) {
+    if (viewLayout.value === "board" && !showBacklog.checked && lane.status === "backlog") continue;
     const column = document.createElement("section");
     column.className = "lane";
     column.dataset.laneId = lane.id;
     const header = document.createElement("header");
     header.className = "lane-header";
     const title = document.createElement("h4");
-    const laneTasks = allTasks.filter(task => task.lane_id === lane.id);
+    const laneTasks = visibleTasks.filter(task => task.lane_id === lane.id);
     title.textContent = `${lane.name}  ${laneTasks.length}`;
     const menu = document.createElement("div");
     menu.className = "lane-menu";
@@ -255,7 +310,7 @@ async function refresh() {
         const y = event.clientY - drag.startY;
         if (!drag.preview && Math.hypot(x, y) >= 4) {
           const preview = row.cloneNode(true);
-          preview.className = "task drag-preview";
+          preview.className = viewLayout.value === "list" ? "task drag-preview list-preview" : "task drag-preview";
           preview.setAttribute("aria-hidden", "true");
           preview.setAttribute("inert", "");
           preview.style.width = `${drag.bounds.width}px`;
@@ -366,6 +421,53 @@ async function refresh() {
   tasks.append(creation);
 }
 
+function updateFilterOptions(select, items, allLabel, selected) {
+  const option = document.createElement("option");
+  option.value = "";
+  option.textContent = allLabel;
+  select.replaceChildren(option);
+  for (const item of items) {
+    const choice = document.createElement("option");
+    choice.value = item.id;
+    choice.textContent = item.name;
+    select.append(choice);
+  }
+  select.value = items.some(item => item.id === selected) ? selected : "";
+}
+
+function requestViewUpdate(save) {
+  pendingViewUpdate = true;
+  pendingViewSave ||= save;
+  if (!busy && !editing && !drag) run(updateView);
+}
+
+async function updateView() {
+  pendingViewUpdate = false;
+  const save = pendingViewSave;
+  pendingViewSave = false;
+  await refresh();
+  if (save) {
+    try {
+      window.localStorage.setItem("openboard.layout", viewLayout.value);
+      window.localStorage.setItem("openboard.backlog", String(showBacklog.checked));
+      window.localStorage.setItem("openboard.doneWindow", doneWindow.value);
+    } catch (reason) {
+      throw new Error(`Could not save view settings: ${reason}`);
+    }
+  }
+}
+
+for (const control of [filterKind, filterPriority, filterLabel, filterModule]) {
+  control.addEventListener("change", () => requestViewUpdate(false));
+}
+for (const control of [viewLayout, showBacklog, doneWindow]) {
+  control.addEventListener("change", () => requestViewUpdate(true));
+}
+clearFilters.addEventListener("click", () => {
+  for (const control of [filterKind, filterPriority, filterLabel, filterModule]) control.value = "";
+  requestViewUpdate(false);
+});
+
 function openTaskDetails(project, task) {
   if (busy || editing || drag) return;
   showTaskDetails(project, task);
@@ -475,6 +577,9 @@ function addSearchResult(project, task) {
       searchQuery.disabled = searchClose.disabled = searchResults.inert = true;
       try {
         selectedProject = project.id;
+        if (task) {
+          for (const control of [filterKind, filterPriority, filterLabel, filterModule]) control.value = "";
+        }
         await refresh();
         if (!currentProject || currentProject.id !== project.id) throw new Error("Project is no longer available.");
         let currentTask = null;
@@ -924,6 +1029,7 @@ async function run(action) {
     showError(reason);
   } finally {
     busy = false;
+    if (pendingViewUpdate && !editing && !drag) run(updateView);
   }
 }
 
@@ -949,6 +1055,7 @@ taskForm.addEventListener("submit", event => {
 run(async () => {
   seenVersion = await invoke("data_version");
   await refresh();
+  if (settingsError) throw new Error(settingsError);
 });
 setInterval(() => {
   if (editing || drag || openMenu || ["INPUT", "SELECT"].includes(document.activeElement?.tagName)) return;

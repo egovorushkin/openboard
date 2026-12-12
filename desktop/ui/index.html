@@ -23,11 +23,11 @@
     <div id="error" role="alert" hidden></div>
     <header class="page-header">
       <h2 id="heading">Select a project</h2>
-      <span>Board</span>
+      <span id="layout-heading">Board</span>
     </header>
     <section id="work" hidden>
       <div class="board-header">
-        <h3>Board</h3>
+        <h3 id="work-heading">Board</h3>
         <button id="archive-open" type="button">Archived work items</button>
         <form id="task-form">
           <label for="task-title">New work item</label>
@@ -35,6 +35,25 @@
           <button>Add work item</button>
         </form>
       </div>
+      <div id="view-controls" class="view-controls">
+        <label>Layout
+          <select id="view-layout"><option value="board">Board</option><option value="list">List</option></select>
+        </label>
+        <label>Type
+          <select id="filter-kind"><option value="">All types</option><option value="task">Task</option><option value="bug">Bug</option><option value="feature">Feature</option><option value="improvement">Improvement</option></select>
+        </label>
+        <label>Priority
+          <select id="filter-priority"><option value="">All priorities</option><option value="none">None</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select>
+        </label>
+        <label>Label <select id="filter-label"><option value="">All labels</option></select></label>
+        <label>Module <select id="filter-module"><option value="">All modules</option></select></label>
+        <button id="clear-filters" type="button">Clear filters</button>
+        <label>Done items
+          <select id="done-window"><option value="all">All</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+        </label>
+        <label><input id="show-backlog" type="checkbox" checked> Show backlog on board</label>
+      </div>
+      <p id="filter-summary" class="board-help" aria-live="polite"></p>
       <p class="board-help">Drag a work item to reorder it, or use its lane selector to move it.</p>
       <div id="tasks" class="board" aria-label="Board"></div>
     </section>

@@ -25,16 +25,25 @@ class Element {
 }
 
 const elements = Object.fromEntries(
-  ["#projects", "#tasks", "#heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
+  ["#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
     "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-cancel", "#details-save",
     "#details-archive", "#details-history", "#history-content", "#archive-open", "#archive-dialog",
     "#archive-heading", "#archive-error", "#archive-list", "#archive-refresh", "#archive-close",
-    "#search-open", "#search-dialog", "#search-query", "#search-status", "#search-results", "#search-close"]
+    "#search-open", "#search-dialog", "#search-query", "#search-status", "#search-results", "#search-close",
+    "#view-layout", "#filter-kind", "#filter-priority", "#filter-label", "#filter-module",
+    "#clear-filters", "#done-window", "#show-backlog", "#filter-summary"]
     .map(id => [id, new Element()])
 );
 const project = { id: "p", name: "Project", key: "P" };
 const allProjects = [project];
+const labels = [{ id: "label", project_id: "p", name: "Design" }];
+const modules = [{ id: "module", project_id: "p", name: "Launch" }, { id: "other-module", project_id: "p", name: "Later" }];
+const preferences = new Map();
+elements["#view-layout"].value = "board";
+elements["#done-window"].value = "all";
+elements["#show-backlog"].checked = true;
+for (const id of ["#filter-kind", "#filter-priority", "#filter-label", "#filter-module"]) elements[id].value = "";
 const lanes = [{ id: "a", name: "To Do", status: "todo" }, { id: "b", name: "Custom", status: "doing" }];
 const tasks = [
   { id: "1", lane_id: "a", title: "<unsafe>", number: 1, notes: "", kind: "task", priority: "none", due_date: null },
@@ -68,10 +77,13 @@ let searchHandler;
 let searchTimer;
 const documentListeners = {};
 const context = vm.createContext({
-  window: { __TAURI__: { core: { invoke: async (command, args) => {
+  window: { localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, value) },
+    __TAURI__: { core: { invoke: async (command, args) => {
     if (command === "projects") return allProjects;
     if (command === "search") return searchHandler(args.query);
     if (command === "lanes") return lanes;
+    if (command === "labels") return labels.filter(label => label.project_id === args.projectId);
+    if (command === "modules") return modules.filter(module => module.project_id === args.projectId);
     if (command === "tasks") return tasks.filter(task => !task.archived_at && (task.project_id || "p") === args.projectId);
     if (command === "archived_tasks") {
       if (archiveListError) throw new Error("Cannot load archive");
@@ -649,4 +661,82 @@ const context = vm.createContext({
   resolveClosed([[other], [], allProjects]);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#search-results"].children.length, 0);
+
+  await vm.runInContext("selectedProject = 'p'; refresh()", context);
+  tasks[0].label_ids = ["label"];
+  tasks[0].module_id = "module";
+  tasks[0].kind = "bug";
+  tasks[0].priority = "high";
+  elements["#view-layout"].value = "list";
+  elements["#view-layout"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#tasks"].className, /list-view/);
+  assert.equal(preferences.get("openboard.layout"), "list");
+  elements["#filter-kind"].value = "bug";
+  elements["#filter-kind"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#filter-summary"].textContent, /1 of/);
+  assert.equal(elements["#tasks"].children.flatMap(lane => lane.children).filter(item => item.dataset.taskId).length, 1);
+  elements["#filter-label"].value = "label";
+  elements["#filter-label"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#filter-summary"].textContent, /1 of/);
+  elements["#filter-module"].value = "other-module";
+  elements["#filter-module"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#filter-summary"].textContent, /0 of/);
+  elements["#clear-filters"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#filter-kind"].value, "");
+  assert.equal(elements["#filter-label"].value, "");
+  assert.equal(elements["#filter-module"].value, "");
+  assert.equal(tasks[0].archived_at, null);
+  elements["#view-layout"].value = "board";
+  elements["#view-layout"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  elements["#show-backlog"].checked = false;
+  elements["#show-backlog"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#tasks"].children.some(lane => lane.dataset.laneId === "a"), false);
+  assert.equal(preferences.get("openboard.backlog"), "false");
+  elements["#done-window"].value = "7";
+  elements["#done-window"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(preferences.get("openboard.doneWindow"), "7");
+  const oldDone = { id: "old-done", project_id: "p", lane_id: "d", number: 30, title: "Old",
+    kind: "task", priority: "none", completed_at: Date.now() - 31 * 86400000 };
+  const recentDone = { ...oldDone, id: "recent-done", title: "Recent", completed_at: Date.now() - 6 * 86400000 };
+  const undatedDone = { ...oldDone, id: "undated-done", title: "Undated", completed_at: null };
+  tasks.push(oldDone, recentDone, undatedDone);
+  await vm.runInContext("refresh()", context);
+  let visibleIds = elements["#tasks"].children.flatMap(lane => lane.children).map(item => item.dataset.taskId);
+  assert.equal(visibleIds.includes("old-done"), false);
+  assert.equal(visibleIds.includes("recent-done"), true);
+  assert.equal(visibleIds.includes("undated-done"), true);
+  elements["#done-window"].value = "all";
+  elements["#done-window"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  visibleIds = elements["#tasks"].children.flatMap(lane => lane.children).map(item => item.dataset.taskId);
+  assert.equal(visibleIds.includes("old-done"), true);
+  assert.equal(tasks.includes(oldDone), true);
+  elements["#view-layout"].value = "list";
+  elements["#view-layout"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#tasks"].children.some(lane => lane.dataset.laneId === "a"), true);
+  elements["#filter-kind"].value = "bug";
+  elements["#filter-label"].value = "label";
+  elements["#filter-module"].value = "module";
+  await vm.runInContext("selectedProject = 'other'; refresh()", context);
+  assert.equal(elements["#filter-kind"].value, "");
+  assert.equal(elements["#filter-label"].value, "");
+  assert.equal(elements["#filter-module"].value, "");
+  elements["#view-layout"].value = "board";
+  elements["#show-backlog"].checked = true;
+  elements["#done-window"].value = "7";
+  const restarted = vm.createContext({ ...context });
+  vm.runInContext(readFileSync(join(__dirname, "../ui/main.js"), "utf8"), restarted);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#view-layout"].value, "list");
+  assert.equal(elements["#show-backlog"].checked, false);
+  assert.equal(elements["#done-window"].value, "all");
 })().catch(error => { console.error(error); process.exitCode = 1; });
