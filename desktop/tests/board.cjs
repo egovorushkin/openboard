@@ -624,7 +624,7 @@ const context = vm.createContext({
   searchHandler = async query => {
     queries.push(query);
     if (query === "fail") throw new Error("Search failed");
-    return [[other], [found], allProjects];
+    return [[other], [found], [], allProjects];
   };
   let prevented = false;
   documentListeners.keydown({ key: "k", ctrlKey: true, preventDefault() { prevented = true; } });
@@ -659,15 +659,15 @@ const context = vm.createContext({
   let resolveOld;
   searchHandler = query => query === "old"
     ? new Promise(resolve => { resolveOld = resolve; })
-    : Promise.resolve([[other], [], allProjects]);
+    : Promise.resolve([[other], [], [], allProjects]);
   query("old");
   searchTimer();
   query("new");
   searchTimer();
   await new Promise(resolve => setImmediate(resolve));
-  resolveOld([[], [found], allProjects]);
+  resolveOld([[], [found], [], allProjects]);
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(elements["#search-results"].children.length, 1);
+  assert.equal(elements["#search-results"].children.some(item => item.children[0].textContent === found.title), false);
   assert.equal(elements["#search-results"].children[0].children[0].textContent, "Other");
   elements["#search-query"].listeners.keydown({ key: "Enter", preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
@@ -675,7 +675,7 @@ const context = vm.createContext({
   assert.equal(elements["#heading"].textContent, "Other");
 
   await vm.runInContext("selectedProject = 'p'; refresh()", context);
-  searchHandler = async () => [[], [found], allProjects];
+  searchHandler = async () => [[], [found], [], allProjects];
   elements["#search-open"].listeners.click();
   query("other");
   searchTimer();
@@ -710,17 +710,17 @@ const context = vm.createContext({
   assert.equal(elements["#search-dialog"].open, false);
 
   elements["#search-open"].listeners.click();
-  searchHandler = async () => [[], [], allProjects];
+  searchHandler = async () => [[], [], [], allProjects];
   query("nothing");
   searchTimer();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#search-status"].textContent, "No results.");
-  searchHandler = async () => [Array(8).fill(other), [], allProjects];
+  searchHandler = async () => [Array(8).fill(other), [], [], allProjects];
   query("many");
   searchTimer();
   await new Promise(resolve => setImmediate(resolve));
   assert.match(elements["#search-status"].textContent, /Refine your search/);
-  searchHandler = async () => [[], [found], [project]];
+  searchHandler = async () => [[], [found], [], [project]];
   query("missing project");
   searchTimer();
   await new Promise(resolve => setImmediate(resolve));
@@ -730,9 +730,61 @@ const context = vm.createContext({
   query("waiting");
   searchTimer();
   elements["#search-close"].listeners.click();
-  resolveClosed([[other], [], allProjects]);
+  resolveClosed([[other], [], [], allProjects]);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#search-results"].children.length, 0);
+
+  const foundModule = { id: "other-launch", project_id: "other", name: "<Launch>", description: "" };
+  modules.push(foundModule);
+  await vm.runInContext("selectedProject = 'p'; refresh()", context);
+  searchHandler = async () => [[], [], [foundModule], allProjects];
+  elements["#search-open"].listeners.click();
+  query("launch");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  results = elements["#search-results"].children;
+  assert.equal(results[0].children[0].textContent, "<Launch>");
+  assert.equal(results[0].children[1].textContent, "Module · Other");
+  results[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#search-dialog"].open, false);
+  assert.equal(elements["#heading"].textContent, "Other");
+  assert.equal(elements["#filter-module"].value, "other-launch");
+
+  elements["#search-open"].listeners.click();
+  query("launch");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  modules.splice(modules.indexOf(foundModule), 1);
+  elements["#search-results"].children[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#search-dialog"].open, true);
+  assert.match(elements["#search-status"].textContent, /Module is no longer available/);
+  elements["#search-close"].listeners.click();
+
+  searchHandler = async () => [[], [], [], allProjects];
+  elements["#search-open"].listeners.click();
+  query("go work");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  results = elements["#search-results"].children;
+  assert.equal(results[0].children[0].textContent, "Go to Work Items");
+  assert.equal(results[0].children[1].textContent, "Command");
+  results[0].listeners.keydown({ key: "ArrowUp", preventDefault() {} });
+  assert.equal(elements["#search-query"].focused, true);
+  results[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#search-dialog"].open, false);
+  assert.equal(elements["#work"].hidden, false);
+
+  elements["#search-open"].listeners.click();
+  query("show list");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  elements["#search-results"].children[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#view-layout"].value, "list");
+  assert.equal(preferences.get("openboard.layout"), "list");
 
   await vm.runInContext("selectedProject = 'p'; refresh()", context);
   tasks[0].label_ids = ["label"];

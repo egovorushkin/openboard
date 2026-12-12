@@ -1076,7 +1076,7 @@ searchQuery.addEventListener("input", () => {
   if (!query) return;
   searchTimer = setTimeout(async () => {
     try {
-      const [matchedProjects, matchedTasks, allProjects] = await invoke("search", { query });
+      const [matchedProjects, matchedTasks, matchedModules, allProjects] = await invoke("search", { query });
       if (request !== searchRequest || !searchDialog.open) return;
       const byId = new Map(allProjects.map(project => [project.id, project]));
       let missingProject = false;
@@ -1086,11 +1086,17 @@ searchQuery.addEventListener("input", () => {
         if (project) addSearchResult(project, task);
         else missingProject = true;
       }
+      for (const module of matchedModules) {
+        const project = byId.get(module.project_id);
+        if (project) addSearchResult(project, null, module);
+        else missingProject = true;
+      }
+      addSearchCommands(query);
       if (missingProject) {
         searchStatus.setAttribute("role", "alert");
         searchStatus.textContent = "Some results are no longer available. Search again.";
-      } else if (matchedProjects.length === 8 || matchedTasks.length === 20) {
-        searchStatus.textContent = "Showing up to 8 projects and 20 work items. Refine your search for more.";
+      } else if (matchedProjects.length === 8 || matchedTasks.length === 20 || matchedModules.length === 8) {
+        searchStatus.textContent = "Showing up to 8 projects, 20 work items and 8 modules. Refine your search for more.";
       } else {
         searchStatus.textContent = searchResults.children.length ? "Results" : "No results.";
       }
@@ -1110,15 +1116,17 @@ searchQuery.addEventListener("keydown", event => {
   }
 });
 
-function addSearchResult(project, task) {
+function addSearchResult(project, task, module = null) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "search-result";
   const name = document.createElement("strong");
-  name.textContent = task ? task.title : project.name;
+  name.textContent = task ? task.title : module ? module.name : project.name;
   const description = document.createElement("span");
-  description.textContent = task ? `${project.key}-${task.number} · ${project.name}` : `Project · ${project.key}`;
+  description.textContent = task ? `${project.key}-${task.number} · ${project.name}`
+    : module ? `Module · ${project.name}` : `Project · ${project.key}`;
   button.append(name, description);
+  addSearchNavigation(button);
   button.addEventListener("click", () => {
     if (busy) return;
     run(async () => {
@@ -1126,7 +1134,7 @@ function addSearchResult(project, task) {
       try {
         selectedProject = project.id;
         selectedPage = "board";
-        if (task) {
+        if (task || module) {
           for (const control of [filterKind, filterPriority, filterLabel, filterModule]) control.value = "";
         }
         await refresh();
@@ -1136,6 +1144,14 @@ function addSearchResult(project, task) {
           const currentTasks = await invoke("tasks", { projectId: project.id });
           currentTask = currentTasks.find(item => item.id === task.id);
           if (!currentTask) throw new Error("Work item is no longer available.");
+        }
+        if (module) {
+          if (!currentModules.some(item => item.id === module.id)) throw new Error("Module is no longer available.");
+          filterModule.value = module.id;
+          await refresh();
+          if (!currentProject || currentProject.id !== project.id || !currentModules.some(item => item.id === module.id)) {
+            throw new Error("Module is no longer available.");
+          }
         }
         closeSearch(false);
         if (currentTask) showTaskDetails(currentProject, currentTask);
@@ -1149,6 +1165,63 @@ function addSearchResult(project, task) {
     });
   });
   searchResults.append(button);
+}
+
+function addSearchNavigation(button) {
+  button.addEventListener("keydown", event => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const buttons = [...searchResults.children];
+    const index = buttons.indexOf(button) + (event.key === "ArrowDown" ? 1 : -1);
+    if (index < 0) searchQuery.focus();
+    else buttons[index]?.focus();
+  });
+}
+
+function addSearchCommands(query) {
+  const commands = [
+    ["Go to Home", "home", () => homeOpen.click()],
+    ["Manage Projects", "archive restore reorder", () => manageProjects.click()],
+    ["New Project", "create add project", () => document.querySelector("#project-name").focus()]
+  ];
+  if (currentProject) {
+    commands.push(
+      ["Go to Overview", "project", () => overviewOpen.click()],
+      ["Go to Work Items", "board tasks", () => boardOpen.click()],
+      ["Labels and Modules", "edit categories", () => categoriesOpen.click()],
+      ["Archived Work Items", "restore tasks", () => archiveOpen.click()],
+      ["New Work Item", "create add task", () => run(async () => {
+        selectedPage = "board";
+        await refresh();
+        document.querySelector("#task-title").focus();
+      })],
+      ...["board", "list"].map(layout => [`Show Work Items as ${layout}`, "view layout", () => {
+        selectedPage = "board";
+        viewLayout.value = layout;
+        requestViewUpdate(true);
+      }])
+    );
+  }
+  const words = query.toLowerCase().split(/\s+/);
+  for (const [title, keywords, action] of commands) {
+    const terms = `${title} ${keywords}`.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    if (!words.every(word => terms.some(term => term.startsWith(word)))) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "search-result";
+    const name = document.createElement("strong");
+    name.textContent = title;
+    const description = document.createElement("span");
+    description.textContent = "Command";
+    button.append(name, description);
+    addSearchNavigation(button);
+    button.addEventListener("click", () => {
+      if (busy) return;
+      closeSearch(false);
+      action();
+    });
+    searchResults.append(button);
+  }
 }
 
 async function closeTaskDetails() {

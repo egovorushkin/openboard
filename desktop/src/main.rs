@@ -6,7 +6,7 @@ use openboard_core::{
 use tauri::State;
 
 type Store = Result<Arc<ProjectStore>, String>;
-type SearchOutput = (Vec<Project>, Vec<TaskItem>, Vec<Project>);
+type SearchOutput = (Vec<Project>, Vec<TaskItem>, Vec<Module>, Vec<Project>);
 
 fn open_store() -> Store {
     let path = match std::env::var("OPENBOARD_STORE") {
@@ -36,7 +36,7 @@ fn search(state: State<'_, Store>, query: String) -> Result<SearchOutput, String
     let store = store(&state)?;
     let results = store.search(query, 20).map_err(|error| error.to_string())?;
     let projects = store.projects(false).map_err(|error| error.to_string())?;
-    Ok((results.projects, results.tasks, projects))
+    Ok((results.projects, results.tasks, results.modules, projects))
 }
 
 #[tauri::command]
