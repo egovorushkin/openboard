@@ -5,6 +5,7 @@ use openboard_core::{
     TaskChange, TaskItem, TaskLabel, TaskStatus,
 };
 use tauri::State;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 type Store = Result<Arc<ProjectStore>, String>;
 type SearchOutput = (Vec<Project>, Vec<TaskItem>, Vec<Module>, Vec<Project>);
@@ -250,29 +251,104 @@ fn move_project(state: State<'_, Store>, id: String, index: u32) -> Result<Vec<P
 }
 
 #[tauri::command]
-fn export_data(state: State<'_, Store>) -> Result<String, String> {
-    store(&state)?
-        .export_json()
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-fn export_project(state: State<'_, Store>, project_id: String) -> Result<String, String> {
-    store(&state)?
-        .export_project_json(project_id)
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-fn import_data(
+async fn export_data(
     state: State<'_, Store>,
-    json: String,
+    window: tauri::Window,
+) -> Result<Option<String>, String> {
+    let store = state.inner().clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let json = store.export_json().map_err(|error| error.to_string())?;
+        save_export(&window, json, "openboard.json")
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn export_project(
+    state: State<'_, Store>,
+    window: tauri::Window,
+    project_id: String,
+) -> Result<Option<String>, String> {
+    let store = state.inner().clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let json = store
+            .export_project_json(project_id.clone())
+            .map_err(|error| error.to_string())?;
+        let project = store
+            .projects(true)
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .find(|project| project.id == project_id)
+            .ok_or_else(|| "This project no longer exists.".to_string())?;
+        save_export(
+            &window,
+            json,
+            &format!("{}-openboard.json", project.key.to_lowercase()),
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn save_export(window: &tauri::Window, json: String, name: &str) -> Result<Option<String>, String> {
+    let Some(file) = window
+        .dialog()
+        .file()
+        .set_parent(window)
+        .set_title("Export OpenBoard")
+        .add_filter("OpenBoard JSON", &["json"])
+        .set_file_name(name)
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(|error| error.to_string())?;
+    std::fs::write(&path, json)
+        .map_err(|error| format!("Could not write {}: {error}", path.display()))?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[tauri::command]
+async fn import_data(
+    state: State<'_, Store>,
+    window: tauri::Window,
     mode: String,
-) -> Result<ImportSummary, String> {
+) -> Result<Option<ImportSummary>, String> {
     let mode = parse_import_mode(&mode)?;
-    store(&state)?
-        .import_json(json, mode)
-        .map_err(|error| error.to_string())
+    let store = state.inner().clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(file) = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Import OpenBoard")
+            .add_filter("OpenBoard JSON", &["json"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(|error| error.to_string())?;
+        let json = std::fs::read_to_string(&path)
+            .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+        if mode == ImportMode::Replace
+            && !window
+                .dialog()
+                .message("Replace all local OpenBoard data with this file? This cannot be undone.")
+                .title("Replace OpenBoard data")
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancel)
+                .blocking_show()
+        {
+            return Ok(None);
+        }
+        store
+            .import_json(json, mode)
+            .map(Some)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 fn parse_import_mode(mode: &str) -> Result<ImportMode, String> {
@@ -404,6 +480,7 @@ fn move_task(
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(open_store())
         .invoke_handler(tauri::generate_handler![
             projects,

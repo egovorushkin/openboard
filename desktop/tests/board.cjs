@@ -38,7 +38,7 @@ const elements = Object.fromEntries(
     "#home-open", "#home", "#overview", "#project-tabs", "#overview-open", "#board-open",
     "#manage-projects", "#projects-dialog", "#projects-error", "#projects-list", "#projects-actions", "#projects-retry",
     "#projects-close", "#project-editor", "#edit-project-name", "#edit-project-key", "#edit-project-notes", "#edit-project-icon", "#project-edit-cancel",
-    "#export-data", "#import-merge", "#import-replace", "#import-file",
+    "#export-data", "#import-merge", "#import-replace",
     "#edit-theme-mode", "#edit-theme-count", "#edit-theme-intensity", "#edit-theme-grain",
     "#theme-color-1", "#theme-color-2", "#theme-color-3", "#theme-color-label-1", "#theme-color-label-2", "#theme-color-label-3",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
@@ -112,6 +112,8 @@ let searchHandler;
 let searchTimer;
 let lastExportProject;
 let lastImport;
+let transferCancelled = false;
+let transferError = false;
 const documentListeners = {};
 const context = vm.createContext({
   window: { localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, value) },
@@ -129,14 +131,17 @@ const context = vm.createContext({
       if (projectRefreshError) throw new Error("Cannot load projects");
       return allProjects.map(item => ({ ...item }));
     }
-    if (command === "export_data") return JSON.stringify({ format: "openboard", projects: allProjects });
+    if (["export_data", "export_project", "import_data"].includes(command)) {
+      if (transferError) throw new Error("Transfer failed");
+      if (transferCancelled) return null;
+    }
+    if (command === "export_data") return "/chosen/openboard.json";
     if (command === "export_project") {
       lastExportProject = args.projectId;
-      return JSON.stringify({ format: "openboard", projects: [allProjects.find(item => item.id === args.projectId)] });
+      return "/chosen/new-openboard.json";
     }
     if (command === "import_data") {
       lastImport = args;
-      if (args.json.includes("invalid")) throw new Error("Invalid export");
       return { projects: 1, tasks: 2 };
     }
     if (command === "update_project_details") {
@@ -303,14 +308,8 @@ const context = vm.createContext({
     elementFromPoint: () => dropTarget,
   },
   setInterval: callback => { poll = callback; },
-  setTimeout: callback => {
-    if (String(callback).includes("revokeObjectURL")) callback();
-    else searchTimer = callback;
-    return 1;
-  },
+  setTimeout: callback => { searchTimer = callback; return 1; },
   clearTimeout: () => { searchTimer = null; },
-  Blob: class { constructor(parts) { this.parts = parts; } },
-  URL: { createObjectURL: () => "blob:test", revokeObjectURL: () => {} },
 });
 
 (async () => {
@@ -1078,12 +1077,29 @@ const context = vm.createContext({
   assert.match(elements["#projects-error"].textContent, /Exported .*openboard\.json/);
   elements["#export-data"].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(elements["#projects-error"].textContent, "Exported openboard.json.");
+  assert.equal(elements["#projects-error"].textContent, "Exported /chosen/openboard.json.");
+  transferCancelled = true;
+  elements["#export-data"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#projects-error"].textContent, "Export cancelled.");
+  elements["#import-replace"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#projects-error"].textContent, "Import cancelled.");
+  assert.equal(elements["#projects-close"].disabled, false);
+  transferCancelled = false;
   elements["#import-merge"].listeners.click();
-  elements["#import-file"].files = [{ text: async () => JSON.stringify({ format: "openboard" }) }];
-  elements["#import-file"].listeners.change();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lastImport.mode, "merge");
+  assert.equal(lastImport.json, undefined);
+  transferError = true;
+  elements["#export-data"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#projects-error"].textContent, /Could not export data:.*Transfer failed/);
+  assert.equal(elements["#export-data"].disabled, false);
+  transferError = false;
+  elements["#import-replace"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lastImport.mode, "replace");
   assert.match(elements["#projects-error"].textContent, /Imported 1 projects and 2 work items/);
   projectRow = elements["#projects-list"].children[0].children[1];
   projectRefreshError = true;

@@ -14,3 +14,4 @@ tauri-build = "=2.8.0"
 [dependencies]
 openboard-core = { path = "../core" }
 tauri = "=2.13.0"
+tauri-plugin-dialog = "=2.9.0"

@@ -37,7 +37,6 @@ const projectsClose = document.querySelector("#projects-close");
 const exportData = document.querySelector("#export-data");
 const importMerge = document.querySelector("#import-merge");
 const importReplace = document.querySelector("#import-replace");
-const importFile = document.querySelector("#import-file");
 const projectEditor = document.querySelector("#project-editor");
 const editProjectName = document.querySelector("#edit-project-name");
 const editProjectKey = document.querySelector("#edit-project-key");
@@ -634,80 +633,56 @@ async function loadProjects() {
   projectsRetry.hidden = true;
 }
 
-function downloadJson(json, name) {
-  const blob = new Blob([json], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
 function showTransferMessage(message, success = false) {
   projectsError.textContent = message;
   projectsError.className = success ? "transfer-success" : "";
   projectsError.hidden = false;
 }
 
-async function exportProject(project) {
+function exportProject(project) {
   if (busy) return;
-  projectsError.hidden = true;
-  try {
-    const name = `${project.key.toLowerCase()}-openboard.json`;
-    downloadJson(await invoke("export_project", { projectId: project.id }), name);
-    showTransferMessage(`Exported ${name}.`, true);
-  } catch (reason) {
-    projectsError.textContent = `Could not export project: ${reason}`;
-    projectsError.className = "";
-    projectsError.hidden = false;
-  }
+  run(() => saveExport("export_project", { projectId: project.id }));
 }
 
-exportData.addEventListener("click", () => run(async () => {
-  projectsError.hidden = true;
-  try {
-    downloadJson(await invoke("export_data"), "openboard.json");
-    showTransferMessage("Exported openboard.json.", true);
-  } catch (reason) {
-    projectsError.textContent = `Could not export data: ${reason}`;
-    projectsError.className = "";
-    projectsError.hidden = false;
-  }
-}));
-
-let importMode = "merge";
-function chooseImport(mode) {
-  if (busy) return;
-  if (mode === "replace" && !window.confirm("Replace all local OpenBoard data with this file?")) return;
-  importMode = mode;
-  importFile.value = "";
-  importFile.click();
-}
-
-importMerge.addEventListener("click", () => chooseImport("merge"));
-importReplace.addEventListener("click", () => chooseImport("replace"));
-importFile.addEventListener("change", () => run(async () => {
-  const file = importFile.files?.[0];
-  if (!file) return;
+async function saveExport(command, args) {
   projectsError.hidden = true;
   transferActionsDisabled(true);
   try {
-    const summary = await invoke("import_data", { json: await file.text(), mode: importMode });
+    const path = await invoke(command, args);
+    showTransferMessage(path === null ? "Export cancelled." : `Exported ${path}.`, true);
+  } catch (reason) {
+    showTransferMessage(`Could not export data: ${reason}`);
+  } finally {
+    transferActionsDisabled(false);
+  }
+}
+
+exportData.addEventListener("click", () => { if (!busy) run(() => saveExport("export_data")); });
+importMerge.addEventListener("click", () => { if (!busy) run(() => importData("merge")); });
+importReplace.addEventListener("click", () => { if (!busy) run(() => importData("replace")); });
+
+async function importData(mode) {
+  projectsError.hidden = true;
+  transferActionsDisabled(true);
+  let imported = false;
+  try {
+    const summary = await invoke("import_data", { mode });
+    if (summary === null) {
+      showTransferMessage("Import cancelled.", true);
+      return;
+    }
+    imported = true;
     await loadProjects();
     await refresh();
     showTransferMessage(`Imported ${summary.projects} projects and ${summary.tasks} work items.`, true);
   } catch (reason) {
-    projectsError.textContent = `Could not import data: ${reason}`;
-    projectsError.className = "";
-    projectsError.hidden = false;
+    showTransferMessage(imported ? `Imported, but could not refresh: ${reason}` : `Could not import data: ${reason}`);
+    if (imported) projectsRetry.hidden = false;
   } finally {
     transferActionsDisabled(false);
+    if (imported && !projectsRetry.hidden) projectsList.inert = true;
   }
-}));
+}
 
 function transferActionsDisabled(disabled) {
   exportData.disabled = importMerge.disabled = importReplace.disabled = projectsClose.disabled = disabled;
