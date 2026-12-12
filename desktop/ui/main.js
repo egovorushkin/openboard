@@ -39,6 +39,12 @@ const editProjectName = document.querySelector("#edit-project-name");
 const editProjectKey = document.querySelector("#edit-project-key");
 const editProjectNotes = document.querySelector("#edit-project-notes");
 const editProjectIcon = document.querySelector("#edit-project-icon");
+const editThemeMode = document.querySelector("#edit-theme-mode");
+const editThemeCount = document.querySelector("#edit-theme-count");
+const editThemeIntensity = document.querySelector("#edit-theme-intensity");
+const editThemeGrain = document.querySelector("#edit-theme-grain");
+const themeColors = [1, 2, 3].map(index => document.querySelector(`#theme-color-${index}`));
+const themeColorLabels = [1, 2, 3].map(index => document.querySelector(`#theme-color-label-${index}`));
 const projectEditCancel = document.querySelector("#project-edit-cancel");
 const taskForm = document.querySelector("#task-form");
 const viewLayout = document.querySelector("#view-layout");
@@ -632,14 +638,44 @@ function openProjectEditor(project) {
   editProjectKey.value = project.key;
   editProjectNotes.value = project.notes;
   editProjectIcon.value = project.icon || "";
+  editThemeMode.value = project.theme_mode;
+  editThemeCount.value = String(project.theme_colors.length);
+  editThemeIntensity.value = String(project.theme_intensity);
+  editThemeGrain.value = String(project.theme_grain);
+  const fallback = projectThemeColor(project);
+  themeColors.forEach((input, index) => { input.value = project.theme_colors[index] || fallback; });
+  updateThemeControls();
   editProjectName.focus();
 }
 
 function closeProjectEditor() {
   projectDraft = null;
+  applyProjectTheme(currentProject);
   projectEditor.hidden = true;
   projectsList.hidden = projectsActions.hidden = false;
   projectsError.hidden = true;
+}
+
+function updateThemeControls() {
+  const count = Number(editThemeCount.value);
+  themeColorLabels.forEach((label, index) => { label.hidden = index >= count; });
+  if (projectDraft && currentProject?.id === projectDraft.id) {
+    applyProjectTheme({ ...projectDraft, ...editedTheme() });
+  }
+}
+
+function editedTheme() {
+  return {
+    theme_mode: editThemeMode.value,
+    theme_colors: themeColors.slice(0, Number(editThemeCount.value)).map(input => input.value),
+    theme_intensity: Number(editThemeIntensity.value),
+    theme_grain: Number(editThemeGrain.value)
+  };
+}
+
+for (const input of [editThemeMode, editThemeCount, editThemeIntensity, editThemeGrain, ...themeColors]) {
+  input.addEventListener("input", updateThemeControls);
+  input.addEventListener("change", updateThemeControls);
 }
 
 function changeProject(command, args, focusAction) {
@@ -724,11 +760,12 @@ projectEditor.addEventListener("submit", event => {
     projectsError.hidden = true;
     let saved = false;
     try {
-      await invoke("update_project_details", {
+      const updated = await invoke("update_project_details", {
         original: projectDraft,
-        draft: { ...projectDraft, name: editProjectName.value, key: editProjectKey.value, notes: editProjectNotes.value, icon: editProjectIcon.value }
+        draft: { ...projectDraft, name: editProjectName.value, key: editProjectKey.value, notes: editProjectNotes.value, icon: editProjectIcon.value, ...editedTheme() }
       });
       saved = true;
+      if (currentProject?.id === updated.id) currentProject = updated;
       closeProjectEditor();
       await loadProjects();
     } catch (reason) {
@@ -763,6 +800,7 @@ async function refresh() {
   }
   const project = allProjects.find(item => item.id === selectedProject);
   currentProject = project || null;
+  applyProjectTheme(currentProject);
   pinned.hidden = true;
   pinList.replaceChildren();
   const isHome = !project && selectedPage === "home";
@@ -2022,6 +2060,32 @@ async function run(action) {
 
 function projectIconText(project) {
   return /[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(project.icon || "") ? `${project.icon} ` : "";
+}
+
+function projectThemeColor(project) {
+  const colors = {
+    indigo: "#6675d7", blue: "#3982d5", teal: "#258f95", green: "#4a9d55", yellow: "#cfac2c",
+    orange: "#d9822b", red: "#d95050", pink: "#ce62a0", purple: "#9561ce", gray: "#888888"
+  };
+  return Object.prototype.hasOwnProperty.call(colors, project.color) ? colors[project.color] : colors.gray;
+}
+
+function applyProjectTheme(project) {
+  sidebar.style.colorScheme = project && project.theme_mode !== "auto" ? project.theme_mode : "";
+  if (!project) {
+    sidebar.style.backgroundImage = "";
+    sidebar.style.setProperty("--theme-grain", "0");
+    return;
+  }
+  const colors = project.theme_colors.length ? project.theme_colors : [projectThemeColor(project)];
+  const alpha = Math.max(0, Math.min(100, project.theme_intensity)) * 0.004;
+  const stops = colors.map(color => {
+    const hex = color.slice(1);
+    return `rgba(${parseInt(hex.slice(0, 2), 16)}, ${parseInt(hex.slice(2, 4), 16)}, ${parseInt(hex.slice(4, 6), 16)}, ${alpha})`;
+  });
+  if (stops.length === 1) stops.push(stops[0]);
+  sidebar.style.backgroundImage = `linear-gradient(135deg, ${stops.join(", ")})`;
+  sidebar.style.setProperty("--theme-grain", String(Math.max(0, Math.min(100, project.theme_grain)) * 0.0014));
 }
 
 function updateProjectKeyPreview() {

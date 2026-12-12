@@ -644,6 +644,19 @@ impl ProjectStore {
         merge_edited_field(&mut current.name, original.name, required_text(&draft.name, "Project name")?)?;
         merge_edited_field(&mut current.key, original.key, normalized_key(&draft.key)?)?;
         merge_edited_field(&mut current.notes, original.notes, draft.notes)?;
+        merge_edited_field(&mut current.icon, original.icon, draft.icon.trim().to_string())?;
+        merge_edited_field(
+            &mut current.theme_colors,
+            original.theme_colors,
+            normalized_theme_colors(&draft.theme_colors)?,
+        )?;
+        merge_edited_field(&mut current.theme_mode, original.theme_mode, draft.theme_mode)?;
+        merge_edited_field(
+            &mut current.theme_intensity,
+            original.theme_intensity,
+            draft.theme_intensity.clamp(0, 100),
+        )?;
+        merge_edited_field(&mut current.theme_grain, original.theme_grain, draft.theme_grain.clamp(0, 100))?;
         if db::key_is_taken(&transaction, &current.key, &current.id)? {
             return Err(CoreError::invalid(format!("Another project already uses the key {}.", current.key)));
         }
@@ -967,6 +980,36 @@ mod tests {
         assert!(store.update_project_details(saved.clone(), Project { name: "Lost".into(), ..saved.clone() }).is_err());
         store.set_project_archived(saved.id.clone(), false).unwrap();
         assert_eq!(store.tasks(saved.id).unwrap(), [task]);
+    }
+
+    #[test]
+    fn project_details_save_icon_and_theme_without_overwriting_concurrent_edits() {
+        let store = store();
+        let original = store.create_project("Theme".into()).unwrap();
+        let external = store.update_project(Project { notes: "External".into(), ..original.clone() }).unwrap();
+        let draft = Project {
+            icon: " 🚀 ".into(),
+            theme_colors: vec!["#abcdef".into(), "#123456".into()],
+            theme_mode: ThemeMode::Dark,
+            theme_intensity: 80,
+            theme_grain: 30,
+            ..original.clone()
+        };
+        let saved = store.update_project_details(original.clone(), draft.clone()).unwrap();
+        assert_eq!(saved.notes, external.notes);
+        assert_eq!(saved.icon, "🚀");
+        assert_eq!(saved.theme_colors, ["#ABCDEF", "#123456"]);
+        assert_eq!((saved.theme_mode, saved.theme_intensity, saved.theme_grain), (ThemeMode::Dark, 80, 30));
+        assert!(store.update_project_details(original, Project { icon: "💡".into(), ..draft }).is_err());
+        assert!(
+            store
+                .update_project_details(
+                    saved.clone(),
+                    Project { theme_colors: vec!["invalid".into()], ..saved.clone() }
+                )
+                .is_err()
+        );
+        assert_eq!(store.projects(false).unwrap()[0], saved);
     }
 
     #[test]

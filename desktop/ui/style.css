@@ -1,7 +1,8 @@
 :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
 * { box-sizing: border-box; }
 body { display: flex; margin: 0; min-height: 100vh; background: light-dark(#d5d9ea, #272c3e); }
-aside { position: relative; width: 220px; flex: none; padding: 22px 12px; }
+aside { position: relative; width: 220px; flex: none; padding: 22px 12px; background-color: light-dark(#d5d9ea, #272c3e); color: light-dark(#1d1d24, #f5f5f8); }
+aside::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: url("grain.svg"); opacity: var(--theme-grain, 0); mix-blend-mode: soft-light; }
 h1 { margin: 0 8px 26px; font-size: 19px; }
 #search-open { width: 100%; margin-bottom: 20px; text-align: left; }
 #home-open { width: 100%; margin-bottom: 16px; text-align: left; }
@@ -122,6 +123,9 @@ dialog::backdrop { background: #0008; }
 #details-labels input { margin-right: 4px; }
 #category-editor, #project-editor { display: grid; gap: 8px; }
 #category-editor h3, #project-editor h3 { margin: 8px 0; }
+.theme-colors { display: flex; gap: 12px; flex-wrap: wrap; }
+.theme-colors label { display: grid; gap: 4px; }
+.theme-colors input { width: 64px; height: 36px; padding: 2px; }
 .category-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid light-dark(#d0d1d8, #555762); }
 .category-row strong { margin-right: auto; overflow-wrap: anywhere; }
 .category-row p { width: 100%; margin: 0; }

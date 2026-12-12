@@ -93,6 +93,19 @@
       <textarea id="edit-project-notes" rows="3"></textarea>
       <label for="edit-project-icon">Icon</label>
       <input id="edit-project-icon" placeholder="Emoji or existing icon name">
+      <label for="edit-theme-mode">Sidebar appearance</label>
+      <select id="edit-theme-mode"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      <label for="edit-theme-count">Theme colors</label>
+      <select id="edit-theme-count"><option value="0">Project color</option><option value="1">One color</option><option value="2">Two colors</option><option value="3">Three colors</option></select>
+      <div class="theme-colors">
+        <label id="theme-color-label-1">Color 1 <input id="theme-color-1" type="color"></label>
+        <label id="theme-color-label-2">Color 2 <input id="theme-color-2" type="color"></label>
+        <label id="theme-color-label-3">Color 3 <input id="theme-color-3" type="color"></label>
+      </div>
+      <label for="edit-theme-intensity">Tint intensity</label>
+      <input id="edit-theme-intensity" type="range" min="0" max="100">
+      <label for="edit-theme-grain">Grain</label>
+      <input id="edit-theme-grain" type="range" min="0" max="100">
       <div class="details-actions">
         <button id="project-edit-cancel" type="button">Cancel</button>
         <button type="submit">Save</button>

@@ -96,7 +96,8 @@ assigning them to work items, board/list layouts, filters by type, priority, lab
 module, display options for the backlog and completed items, renaming and reordering
 lanes, changing what a lane counts as, deleting lanes with task reassignment, sidebar pins for
 work items and modules, a resizable and hideable sidebar with foldable sections, and refreshing
-external changes. Existing macOS symbol icons are retained but are not rendered on Linux.
+external changes. Project settings include sidebar colors, appearance, tint and grain; the controls
+differ from macOS. Existing macOS symbol icons are retained but are not rendered on Linux.
 Notes do not yet have the Mac's live preview.
 It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
 the latest changes still need testing there. Windows has not been tested.

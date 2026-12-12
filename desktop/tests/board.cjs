@@ -4,7 +4,10 @@ const { join } = require("node:path");
 const vm = require("node:vm");
 
 class Element {
-  constructor() { this.children = []; this.attributes = {}; this.listeners = {}; this.dataset = {}; this.style = {}; }
+  constructor() {
+    this.children = []; this.attributes = {}; this.listeners = {}; this.dataset = {};
+    this.style = { setProperty(name, value) { this[name] = value; } };
+  }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   setAttribute(name, value) { this.attributes[name] = value; }
@@ -33,6 +36,8 @@ const elements = Object.fromEntries(
     "#home-open", "#home", "#overview", "#project-tabs", "#overview-open", "#board-open",
     "#manage-projects", "#projects-dialog", "#projects-error", "#projects-list", "#projects-actions", "#projects-retry",
     "#projects-close", "#project-editor", "#edit-project-name", "#edit-project-key", "#edit-project-notes", "#edit-project-icon", "#project-edit-cancel",
+    "#edit-theme-mode", "#edit-theme-count", "#edit-theme-intensity", "#edit-theme-grain",
+    "#theme-color-1", "#theme-color-2", "#theme-color-3", "#theme-color-label-1", "#theme-color-label-2", "#theme-color-label-3",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
     "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-module", "#details-labels", "#details-cancel", "#details-save",
     "#details-archive", "#details-history", "#history-content", "#archive-open", "#archive-dialog",
@@ -45,7 +50,8 @@ const elements = Object.fromEntries(
     "#category-color-label", "#category-description", "#category-description-label", "#category-cancel"]
     .map(id => [id, new Element()])
 );
-const project = { id: "p", name: "Project", key: "P", notes: "", archived: false };
+const defaultTheme = { color: "indigo", icon: "", theme_colors: [], theme_mode: "auto", theme_intensity: 50, theme_grain: 0 };
+const project = { id: "p", name: "Project", key: "P", notes: "", archived: false, ...defaultTheme };
 const allProjects = [project];
 elements["#project-form"].reset = () => {
   for (const id of ["#project-name", "#project-key", "#project-icon"]) elements[id].value = "";
@@ -109,7 +115,7 @@ const context = vm.createContext({
     if (command === "suggest_project_key") return suggestHandler(args.name);
     if (command === "create_project") {
       if (projectCreateError) throw new Error("Cannot create project");
-      createdProject = { id: "created", name: args.name, key: args.key || "AUTO", icon: args.icon, notes: "", archived: false };
+      createdProject = { ...defaultTheme, id: "created", name: args.name, key: args.key || "AUTO", icon: args.icon, notes: "", archived: false };
       allProjects.push(createdProject);
       return createdProject;
     }
@@ -691,7 +697,7 @@ const context = vm.createContext({
   assert.equal(elements["#archive-dialog"].open, false);
   assert.equal(elements["#tasks"].children.flatMap(lane => lane.children).some(item => item.dataset.taskId === "1"), true);
 
-  const other = { id: "other", name: "Other", key: "OTH" };
+  const other = { ...defaultTheme, id: "other", name: "Other", key: "OTH" };
   const found = { id: "other-task", project_id: "other", lane_id: "a", number: 7, title: "<other>",
     notes: "A note", kind: "task", priority: "none", due_date: null };
   allProjects.push(other);
@@ -998,6 +1004,27 @@ const context = vm.createContext({
   assert.deepEqual(allProjects.map(item => item.id), ["p", "other"]);
   projectRow = elements["#projects-list"].children[0].children[1];
   projectRow.children[3].listeners.click();
+  elements["#edit-theme-mode"].value = "dark";
+  elements["#edit-theme-count"].value = "2";
+  elements["#theme-color-1"].value = "#ff0000";
+  elements["#theme-color-2"].value = "#0000ff";
+  elements["#edit-theme-intensity"].value = "75";
+  elements["#edit-theme-grain"].value = "60";
+  elements["#edit-theme-count"].listeners.change();
+  assert.equal(elements["#sidebar"].style.colorScheme, "dark");
+  assert.match(elements["#sidebar"].style.backgroundImage, /rgba\(255, 0, 0, 0.3\)/);
+  assert.equal(elements["#theme-color-label-2"].hidden, false);
+  assert.equal(elements["#theme-color-label-3"].hidden, true);
+  elements["#project-edit-cancel"].listeners.click();
+  assert.equal(elements["#sidebar"].style.colorScheme, "");
+  projectRow.children[3].listeners.click();
+  elements["#edit-theme-mode"].value = "dark";
+  elements["#edit-theme-count"].value = "2";
+  elements["#theme-color-1"].value = "#ff0000";
+  elements["#theme-color-2"].value = "#0000ff";
+  elements["#edit-theme-intensity"].value = "75";
+  elements["#edit-theme-grain"].value = "60";
+  elements["#edit-theme-count"].listeners.change();
   elements["#edit-project-name"].value = "Renamed";
   elements["#edit-project-key"].value = "NEW";
   elements["#edit-project-notes"].value = "Description";
@@ -1013,6 +1040,11 @@ const context = vm.createContext({
   assert.equal(project.name, "Renamed");
   assert.equal(project.notes, "Description");
   assert.equal(project.icon, "🚀");
+  assert.deepEqual(Array.from(project.theme_colors), ["#ff0000", "#0000ff"]);
+  assert.equal(project.theme_mode, "dark");
+  assert.equal(project.theme_intensity, 75);
+  assert.equal(project.theme_grain, 60);
+  assert.equal(elements["#sidebar"].style.colorScheme, "dark");
   projectRow = elements["#projects-list"].children[0].children[1];
   projectRefreshError = true;
   projectRow.children[4].listeners.click();
@@ -1029,6 +1061,13 @@ const context = vm.createContext({
   elements["#projects-close"].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#heading"].textContent, "Renamed");
+  assert.equal(elements["#sidebar"].style.colorScheme, "dark");
+  assert.ok(Math.abs(Number(elements["#sidebar"].style["--theme-grain"]) - 0.084) < 1e-10);
+  await vm.runInContext("selectedProject = 'other'; refresh()", context);
+  assert.equal(elements["#sidebar"].style.colorScheme, "");
+  assert.equal(elements["#sidebar"].style["--theme-grain"], "0");
+  await vm.runInContext("selectedProject = 'p'; refresh()", context);
+  assert.equal(elements["#sidebar"].style.colorScheme, "dark");
   const dateCases = vm.runInContext(`dashboardTasks([
     { id: "past", status: "todo", due_date: "2026-02-24" },
     { id: "today", status: "doing", due_date: "2026-02-25" },
