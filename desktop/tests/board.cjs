@@ -8,6 +8,7 @@ class Element {
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   setAttribute(name, value) { this.attributes[name] = value; }
+  getAttribute(name) { return this.attributes[name] ?? null; }
   removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   contains(element) { return this === element || this.children.some(child => child.contains(element)); }
@@ -25,7 +26,8 @@ class Element {
 }
 
 const elements = Object.fromEntries(
-  ["#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
+  ["#sidebar", "#sidebar-toggle", "#sidebar-resize", "#projects-toggle", "#pins-toggle",
+    "#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
     "#pinned", "#pin-list",
     "#home-open", "#home", "#overview", "#project-tabs", "#overview-open", "#board-open",
     "#manage-projects", "#projects-dialog", "#projects-error", "#projects-list", "#projects-actions", "#projects-retry",
@@ -47,7 +49,12 @@ const allProjects = [project];
 const pins = [];
 const labels = [{ id: "label", project_id: "p", name: "Design", color: "blue" }];
 const modules = [{ id: "module", project_id: "p", name: "Launch", description: "" }, { id: "other-module", project_id: "p", name: "Later", description: "" }];
-const preferences = new Map();
+const preferences = new Map([
+  ["openboard.sidebarVisible", "false"], ["openboard.sidebarWidth", "250"],
+  ["openboard.projectsExpanded", "false"], ["openboard.pinsExpanded", "false"]
+]);
+elements["#projects-toggle"].setAttribute("aria-expanded", "true");
+elements["#pins-toggle"].setAttribute("aria-expanded", "true");
 elements["#view-layout"].value = "board";
 elements["#done-window"].value = "all";
 elements["#show-backlog"].checked = true;
@@ -266,6 +273,60 @@ const context = vm.createContext({
 (async () => {
   vm.runInContext(readFileSync(join(__dirname, "../ui/main.js"), "utf8"), context);
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#sidebar"].hidden, true);
+  assert.equal(elements["#sidebar"].style.width, "250px");
+  assert.equal(elements["#projects"].hidden, true);
+  assert.equal(elements["#pin-list"].hidden, true);
+  elements["#sidebar-toggle"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#sidebar"].hidden, false);
+  assert.equal(preferences.get("openboard.sidebarVisible"), "true");
+  elements["#projects-toggle"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  elements["#pins-toggle"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#projects"].hidden, false);
+  assert.equal(elements["#pin-list"].hidden, false);
+  assert.equal(preferences.get("openboard.projectsExpanded"), "true");
+  assert.equal(preferences.get("openboard.pinsExpanded"), "true");
+  const resizer = elements["#sidebar-resize"];
+  resizer.listeners.pointerdown({ button: 0, pointerId: 99, clientX: 250, preventDefault() {} });
+  resizer.listeners.pointermove({ pointerId: 99, clientX: 600 });
+  assert.equal(elements["#sidebar"].style.width, "320px");
+  const resizePoll = versionCalls;
+  poll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(versionCalls, resizePoll);
+  resizer.listeners.pointerup({ pointerId: 99 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(preferences.get("openboard.sidebarWidth"), "320");
+  resizer.listeners.keydown({ key: "Home", preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(resizer.attributes["aria-valuenow"], "210");
+  resizer.listeners.pointerdown({ button: 0, pointerId: 100, clientX: 210, preventDefault() {} });
+  resizer.listeners.pointermove({ pointerId: 100, clientX: 260 });
+  documentListeners.keydown({ key: "Escape", preventDefault() {} });
+  assert.equal(elements["#sidebar"].style.width, "210px");
+  assert.equal(preferences.get("openboard.sidebarWidth"), "210");
+  documentListeners.keydown({ key: "s", ctrlKey: true, preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#sidebar"].hidden, true);
+  documentListeners.keydown({ key: "s", ctrlKey: true, preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#sidebar"].hidden, false);
+  context.document.activeElement = { tagName: "INPUT" };
+  let shortcutPrevented = false;
+  documentListeners.keydown({ key: "s", ctrlKey: true, preventDefault() { shortcutPrevented = true; } });
+  assert.equal(shortcutPrevented, false);
+  assert.equal(elements["#sidebar"].hidden, false);
+  context.document.activeElement = null;
+  const savePreference = context.window.localStorage.setItem;
+  context.window.localStorage.setItem = () => { throw new Error("Storage unavailable"); };
+  elements["#sidebar-toggle"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#sidebar"].hidden, false);
+  assert.match(elements["#error"].textContent, /Storage unavailable/);
+  context.window.localStorage.setItem = savePreference;
   await vm.runInContext("selectedProject = 'p'; refresh()", context);
   const [first, second] = elements["#tasks"].children;
   assert.equal(first.children[0].children[0].textContent, "To Do  1");

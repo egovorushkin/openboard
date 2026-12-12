@@ -8,14 +8,14 @@
   <script src="main.js" defer></script>
 </head>
 <body>
-  <aside>
+  <aside id="sidebar" aria-label="Sidebar">
     <h1>OpenBoard</h1>
     <button id="search-open" type="button" aria-keyshortcuts="Control+K Meta+K">Search… (Ctrl+K)</button>
     <button id="home-open" type="button">Home</button>
-    <p class="subtitle">Projects</p>
+    <button id="projects-toggle" class="subtitle section-toggle" type="button" aria-controls="projects" aria-expanded="true">Projects</button>
     <nav id="projects" aria-label="Projects"></nav>
     <section id="pinned" aria-label="Pinned items" hidden>
-      <p class="subtitle">Pinned</p>
+      <button id="pins-toggle" class="subtitle section-toggle" type="button" aria-controls="pin-list" aria-expanded="true">Pinned</button>
       <div id="pin-list"></div>
     </section>
     <button id="manage-projects" type="button">Manage projects</button>
@@ -24,10 +24,12 @@
       <input id="project-name" required>
       <button>Create project</button>
     </form>
+    <div id="sidebar-resize" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin="210" aria-valuemax="320" aria-valuenow="220" tabindex="0"></div>
   </aside>
   <main>
     <div id="error" role="alert" hidden></div>
     <header class="page-header">
+      <button id="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="true" aria-keyshortcuts="Control+S Meta+S">Hide sidebar</button>
       <h2 id="heading">Select a project</h2>
       <span id="layout-heading">Board</span>
       <nav id="project-tabs" aria-label="Project pages" hidden>

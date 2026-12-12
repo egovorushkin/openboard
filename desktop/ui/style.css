@@ -1,12 +1,18 @@
 :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
 * { box-sizing: border-box; }
 body { display: flex; margin: 0; min-height: 100vh; background: light-dark(#d5d9ea, #272c3e); }
-aside { width: 220px; flex: none; padding: 22px 12px; }
+aside { position: relative; width: 220px; flex: none; padding: 22px 12px; }
 h1 { margin: 0 8px 26px; font-size: 19px; }
 #search-open { width: 100%; margin-bottom: 20px; text-align: left; }
 #home-open { width: 100%; margin-bottom: 16px; text-align: left; }
 #home-open[aria-current="true"] { background: light-dark(#bbc3db, #454d67); font-weight: 600; }
 .subtitle { margin: 0 8px 8px; font-weight: 600; opacity: .7; }
+.section-toggle { display: block; padding: 0; border: 0; background: transparent; text-align: left; }
+.section-toggle::before { content: "▾ "; }
+.section-toggle[aria-expanded="false"]::before { content: "▸ "; }
+#sidebar-resize { position: absolute; top: 0; right: 0; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; }
+#sidebar-resize:hover { background: light-dark(#0002, #fff2); }
+#sidebar-resize:focus-visible { outline: 2px solid #478ce8; outline-offset: -2px; }
 nav { display: grid; gap: 4px; }
 nav button { width: 100%; text-align: left; background: transparent; border-color: transparent; }
 nav button[aria-current="true"] { background: light-dark(#bbc3db, #454d67); font-weight: 600; }
@@ -16,6 +22,7 @@ nav button[aria-current="true"] { background: light-dark(#bbc3db, #454d67); font
 .pin-row .pin-open { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; }
 #manage-projects { width: 100%; margin-top: 12px; }
 main { flex: 1; min-width: 0; margin: 8px 8px 8px 0; background: light-dark(#f5f5f8, #202128); border-radius: 12px; overflow: hidden; }
+aside[hidden] + main { margin-left: 8px; }
 .page-header { display: flex; align-items: center; gap: 20px; padding: 18px 22px; border-bottom: 1px solid light-dark(#dedee5, #393a43); }
 .page-header h2, .board-header h3 { margin: 0; font-size: 16px; }
 .page-header span { opacity: .6; }

@@ -1,6 +1,11 @@
 "use strict";
 
 const invoke = window.__TAURI__.core.invoke;
+const sidebar = document.querySelector("#sidebar");
+const sidebarToggle = document.querySelector("#sidebar-toggle");
+const sidebarResize = document.querySelector("#sidebar-resize");
+const projectsToggle = document.querySelector("#projects-toggle");
+const pinsToggle = document.querySelector("#pins-toggle");
 const projects = document.querySelector("#projects");
 const pinned = document.querySelector("#pinned");
 const pinList = document.querySelector("#pin-list");
@@ -95,6 +100,8 @@ let seenVersion = null;
 let editing = false;
 let busy = false;
 let drag = null;
+let resizingSidebar = null;
+let sidebarWidth = 220;
 let openMenu = null;
 let detailsTask = null;
 let detailsLabelControls = [];
@@ -118,15 +125,123 @@ try {
   const layout = window.localStorage.getItem("openboard.layout");
   const backlog = window.localStorage.getItem("openboard.backlog");
   const done = window.localStorage.getItem("openboard.doneWindow");
+  const sidebarVisible = window.localStorage.getItem("openboard.sidebarVisible");
+  const width = window.localStorage.getItem("openboard.sidebarWidth");
+  const projectsExpanded = window.localStorage.getItem("openboard.projectsExpanded");
+  const pinsExpanded = window.localStorage.getItem("openboard.pinsExpanded");
   if (layout && !["board", "list"].includes(layout)) throw new Error("Invalid layout setting.");
   if (backlog && !["true", "false"].includes(backlog)) throw new Error("Invalid backlog setting.");
   if (done && !["all", "7", "30"].includes(done)) throw new Error("Invalid done-items setting.");
+  for (const value of [sidebarVisible, projectsExpanded, pinsExpanded]) {
+    if (value !== null && !["true", "false"].includes(value)) throw new Error("Invalid sidebar setting.");
+  }
+  if (width !== null && (!/^\d+$/.test(width) || Number(width) < 210 || Number(width) > 320)) {
+    throw new Error("Invalid sidebar width.");
+  }
   if (layout) viewLayout.value = layout;
   if (backlog) showBacklog.checked = backlog === "true";
   if (done) doneWindow.value = done;
+  if (width !== null) setSidebarWidth(Number(width));
+  if (sidebarVisible === "false") showSidebar(false);
+  if (projectsExpanded === "false") setSectionExpanded(projectsToggle, projects, false);
+  if (pinsExpanded === "false") setSectionExpanded(pinsToggle, pinList, false);
 } catch (reason) {
   settingsError = `Could not load view settings: ${reason}`;
 }
+
+function showSidebar(visible) {
+  sidebar.hidden = !visible;
+  sidebarToggle.textContent = visible ? "Hide sidebar" : "Show sidebar";
+  sidebarToggle.setAttribute("aria-expanded", String(visible));
+}
+
+function setSidebarWidth(width) {
+  sidebarWidth = Math.max(210, Math.min(320, Math.round(width)));
+  sidebar.style.width = `${sidebarWidth}px`;
+  sidebarResize.setAttribute("aria-valuenow", String(sidebarWidth));
+}
+
+function setSectionExpanded(toggle, content, expanded) {
+  toggle.setAttribute("aria-expanded", String(expanded));
+  content.hidden = !expanded;
+}
+
+function toggleSidebar() {
+  if (busy || editing || drag || resizingSidebar) return;
+  run(async () => {
+    const visible = sidebar.hidden;
+    window.localStorage.setItem("openboard.sidebarVisible", String(visible));
+    showSidebar(visible);
+    sidebarToggle.focus();
+  });
+}
+
+sidebarToggle.addEventListener("click", toggleSidebar);
+for (const [toggle, content, key] of [
+  [projectsToggle, projects, "openboard.projectsExpanded"],
+  [pinsToggle, pinList, "openboard.pinsExpanded"]
+]) {
+  toggle.addEventListener("click", () => {
+    if (busy || editing || drag || resizingSidebar) return;
+    run(async () => {
+      const expanded = toggle.getAttribute("aria-expanded") !== "true";
+      window.localStorage.setItem(key, String(expanded));
+      setSectionExpanded(toggle, content, expanded);
+    });
+  });
+}
+
+function finishSidebarResize(save) {
+  const previous = resizingSidebar;
+  if (!previous) return;
+  resizingSidebar = null;
+  if (sidebarResize.hasPointerCapture(previous.pointerId)) sidebarResize.releasePointerCapture(previous.pointerId);
+  if (!save) {
+    setSidebarWidth(previous.width);
+  } else if (sidebarWidth !== previous.width) {
+    run(async () => {
+      try {
+        window.localStorage.setItem("openboard.sidebarWidth", String(sidebarWidth));
+      } catch (reason) {
+        setSidebarWidth(previous.width);
+        throw new Error(`Could not save sidebar width: ${reason}`);
+      }
+    });
+  }
+}
+
+sidebarResize.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || busy || editing || drag || resizingSidebar) return;
+  event.preventDefault();
+  resizingSidebar = { pointerId: event.pointerId, x: event.clientX, width: sidebarWidth };
+  sidebarResize.setPointerCapture(event.pointerId);
+});
+sidebarResize.addEventListener("pointermove", event => {
+  if (resizingSidebar?.pointerId === event.pointerId) {
+    setSidebarWidth(resizingSidebar.width + event.clientX - resizingSidebar.x);
+  }
+});
+sidebarResize.addEventListener("pointerup", event => {
+  if (resizingSidebar?.pointerId === event.pointerId) finishSidebarResize(true);
+});
+sidebarResize.addEventListener("pointercancel", event => {
+  if (resizingSidebar?.pointerId === event.pointerId) finishSidebarResize(false);
+});
+sidebarResize.addEventListener("lostpointercapture", event => {
+  if (resizingSidebar?.pointerId === event.pointerId) finishSidebarResize(false);
+});
+sidebarResize.addEventListener("keydown", event => {
+  if (busy || editing || drag || resizingSidebar) return;
+  const width = event.key === "ArrowLeft" ? sidebarWidth - 10 : event.key === "ArrowRight" ? sidebarWidth + 10
+    : event.key === "Home" ? 210 : event.key === "End" ? 320 : null;
+  if (width === null) return;
+  event.preventDefault();
+  run(async () => {
+    const next = Math.max(210, Math.min(320, width));
+    window.localStorage.setItem("openboard.sidebarWidth", String(next));
+    setSidebarWidth(next);
+  });
+});
 
 function closeMenu(restoreFocus = false) {
   if (!openMenu) return;
@@ -152,9 +267,18 @@ function finishDrag() {
 
 document.addEventListener("keydown", event => {
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
-      event.key.toLowerCase() === "k" && !busy && !editing && !drag) {
+      event.key.toLowerCase() === "k" && !busy && !editing && !drag && !resizingSidebar) {
     event.preventDefault();
     openSearch();
+  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+      event.key.toLowerCase() === "s" && !busy && !editing && !drag && !resizingSidebar &&
+      !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) &&
+      !document.activeElement?.isContentEditable) {
+    event.preventDefault();
+    toggleSidebar();
+  } else if (event.key === "Escape" && resizingSidebar) {
+    event.preventDefault();
+    finishSidebarResize(false);
   } else if (event.key === "Escape" && searchDialog.open) {
     event.preventDefault();
     if (!busy) closeSearch();
@@ -198,7 +322,7 @@ function showError(message) {
 
 function setEditing(value) {
   editing = value;
-  for (const element of document.querySelectorAll("nav button, #pin-list button, #home-open, #manage-projects, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #home button, #overview button, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
+  for (const element of document.querySelectorAll("nav button, #pin-list button, #sidebar-toggle, #projects-toggle, #pins-toggle, #home-open, #manage-projects, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #home button, #overview button, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
     if (value) {
       disabledBeforeEditing.set(element, element.disabled);
       element.disabled = true;
@@ -558,7 +682,7 @@ async function closeProjects() {
   projectsDialog.close();
   setEditing(false);
   await refresh();
-  manageProjects.focus();
+  (sidebar.hidden ? sidebarToggle : manageProjects).focus();
 }
 
 projectsClose.addEventListener("click", () => { if (!busy) run(closeProjects); });
@@ -1057,7 +1181,7 @@ function closeSearch(restoreFocus = true) {
   searchRequest++;
   searchDialog.close();
   setEditing(false);
-  if (restoreFocus) searchOpen.focus();
+  if (restoreFocus) (sidebar.hidden ? sidebarToggle : searchOpen).focus();
 }
 
 searchOpen.addEventListener("click", openSearch);
@@ -1155,7 +1279,7 @@ function addSearchResult(project, task, module = null) {
         }
         closeSearch(false);
         if (currentTask) showTaskDetails(currentProject, currentTask);
-        else searchOpen.focus();
+        else (sidebar.hidden ? sidebarToggle : searchOpen).focus();
       } catch (reason) {
         searchStatus.setAttribute("role", "alert");
         searchStatus.textContent = `Could not open result: ${reason}`;
@@ -1182,7 +1306,11 @@ function addSearchCommands(query) {
   const commands = [
     ["Go to Home", "home", () => homeOpen.click()],
     ["Manage Projects", "archive restore reorder", () => manageProjects.click()],
-    ["New Project", "create add project", () => document.querySelector("#project-name").focus()]
+    ["New Project", "create add project", () => {
+      if (sidebar.hidden) toggleSidebar();
+      document.querySelector("#project-name").focus();
+    }],
+    [sidebar.hidden ? "Show Sidebar" : "Hide Sidebar", "toggle", toggleSidebar]
   ];
   if (currentProject) {
     commands.push(
@@ -1909,7 +2037,7 @@ run(async () => {
   if (settingsError) throw new Error(settingsError);
 });
 setInterval(() => {
-  if (editing || drag || openMenu || ["INPUT", "SELECT"].includes(document.activeElement?.tagName)) return;
+  if (editing || drag || resizingSidebar || openMenu || ["INPUT", "SELECT"].includes(document.activeElement?.tagName)) return;
   run(async () => {
     const version = await invoke("data_version");
     if (version !== seenVersion) {
