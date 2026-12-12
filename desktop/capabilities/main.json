@@ -7,6 +7,7 @@
     "allow-lanes",
     "allow-data-version",
     "allow-create-project",
+    "allow-create-lane",
     "allow-create-task",
     "allow-rename-task",
     "allow-move-task"

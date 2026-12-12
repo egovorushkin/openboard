@@ -28,6 +28,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .lane h4 { margin: 3px 4px 12px; font-size: 14px; }
 .lane-add { width: 100%; text-align: left; background: transparent; border-color: transparent; }
 .lane-create input { width: 100%; }
+.new-lane { flex: 0 0 auto; align-self: flex-start; }
+.new-lane:has(form) { flex-basis: 220px; }
+.new-lane input { width: 100%; }
 .task { display: grid; gap: 8px; background: light-dark(#fff, #393b46); border-radius: 10px; margin-bottom: 8px; padding: 12px; box-shadow: 0 1px 3px #0002; overflow-wrap: anywhere; }
 .task { cursor: grab; touch-action: none; }
 .task:active { cursor: grabbing; }

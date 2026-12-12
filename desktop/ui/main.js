@@ -189,6 +189,60 @@ async function refresh() {
     column.append(creation);
     tasks.append(column);
   }
+  const creation = document.createElement("div");
+  creation.className = "new-lane";
+  const add = document.createElement("button");
+  add.type = "button";
+  add.textContent = "+ Add lane";
+  add.addEventListener("click", () => addBoardLane(creation, add, project.id));
+  creation.append(add);
+  tasks.append(creation);
+}
+
+function addBoardLane(container, add, projectId) {
+  if (busy || editing || drag) return;
+  setEditing(true);
+  const form = document.createElement("form");
+  const input = document.createElement("input");
+  input.required = true;
+  input.placeholder = "Lane name";
+  input.setAttribute("aria-label", "Lane name");
+  const save = document.createElement("button");
+  save.textContent = "Add";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Cancel";
+  const close = async () => {
+    setEditing(false);
+    add.disabled = false;
+    container.replaceChildren(add);
+    add.focus();
+    await refresh();
+    document.querySelector(".new-lane button")?.focus();
+  };
+  cancel.addEventListener("click", () => run(close));
+  form.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      run(close);
+    }
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    run(async () => {
+      input.disabled = save.disabled = cancel.disabled = true;
+      try {
+        await invoke("create_lane", { projectId, name: input.value });
+      } finally {
+        input.disabled = save.disabled = cancel.disabled = false;
+        input.focus();
+      }
+      await close();
+    });
+  });
+  form.append(input, save, cancel);
+  container.replaceChildren(form);
+  input.focus();
 }
 
 function addLaneTask(container, add, projectId, lane) {

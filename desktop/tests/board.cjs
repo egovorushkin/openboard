@@ -30,17 +30,28 @@ const tasks = [
 ];
 let moveError = false;
 let createError = false;
+let laneError = false;
 let lastCreate;
+let lastLane;
 let lastMove;
 let preview;
 let dropTarget;
+let poll;
+let versionCalls = 0;
 const documentListeners = {};
 const context = vm.createContext({
   window: { __TAURI__: { core: { invoke: async (command, args) => {
     if (command === "projects") return [project];
     if (command === "lanes") return lanes;
     if (command === "tasks") return tasks;
-    if (command === "data_version") return 1;
+    if (command === "data_version") { versionCalls++; return 1; }
+    if (command === "create_lane") {
+      lastLane = args;
+      if (laneError || !args.name.trim()) throw new Error("Cannot create lane");
+      const lane = { id: `lane-${lanes.length}`, name: args.name.trim(), status: "doing" };
+      lanes.push(lane);
+      return lane;
+    }
     if (command === "create_task") {
       lastCreate = args;
       if (createError || !args.title.trim()) throw new Error("Cannot create");
@@ -66,7 +77,7 @@ const context = vm.createContext({
     createElement: () => new Element(),
     elementFromPoint: () => dropTarget,
   },
-  setInterval: () => {},
+  setInterval: callback => { poll = callback; },
 });
 
 (async () => {
@@ -154,4 +165,39 @@ const context = vm.createContext({
   assert.equal(lastCreate.laneId, undefined);
   assert.equal(tasks.at(-1).title, "Quick add");
   assert.equal(tasks.at(-1).lane_id, "a");
+
+  const laneForm = () => elements["#tasks"].children.at(-1).children[0];
+  assert.equal(laneForm().textContent, "+ Add lane");
+  laneForm().listeners.click();
+  form = laneForm();
+  form.children[0].value = "Review";
+  const callsBeforePoll = versionCalls;
+  poll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(versionCalls, callsBeforePoll);
+  laneError = true;
+  form.listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#error"].textContent, /Cannot create lane/);
+  assert.equal(form.children[0].value, "Review");
+  assert.equal(lanes.length, 2);
+  laneError = false;
+  form.listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lastLane.projectId, "p");
+  assert.equal(lastLane.name, "Review");
+  assert.equal(elements["#tasks"].children[2].children[0].textContent, "Review  0");
+  addFor(2).listeners.click();
+  form = elements["#tasks"].children[2].children.at(-1).children[0];
+  form.children[0].value = "Review item";
+  form.listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(tasks.at(-1).lane_id, lanes[2].id);
+  laneForm().listeners.click();
+  form = laneForm();
+  form.children[0].value = "Cancelled";
+  form.listeners.keydown({ key: "Escape", preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lanes.length, 3);
+  assert.equal(laneForm().textContent, "+ Add lane");
 })().catch(error => { console.error(error); process.exitCode = 1; });

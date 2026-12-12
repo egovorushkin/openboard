@@ -6,6 +6,7 @@ fn main() {
             "lanes",
             "data_version",
             "create_project",
+            "create_lane",
             "create_task",
             "rename_task",
             "move_task",

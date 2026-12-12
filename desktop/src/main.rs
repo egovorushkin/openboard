@@ -57,6 +57,13 @@ fn create_project(state: State<'_, Store>, name: String) -> Result<Project, Stri
 }
 
 #[tauri::command]
+fn create_lane(state: State<'_, Store>, project_id: String, name: String) -> Result<Lane, String> {
+    store(&state)?
+        .create_lane(project_id, name, TaskStatus::Doing)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn create_task(
     state: State<'_, Store>,
     project_id: String,
@@ -127,6 +134,7 @@ fn main() {
             lanes,
             data_version,
             create_project,
+            create_lane,
             create_task,
             rename_task,
             move_task
