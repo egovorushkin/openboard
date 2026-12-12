@@ -303,7 +303,11 @@ const context = vm.createContext({
     elementFromPoint: () => dropTarget,
   },
   setInterval: callback => { poll = callback; },
-  setTimeout: callback => { searchTimer = callback; return 1; },
+  setTimeout: callback => {
+    if (String(callback).includes("revokeObjectURL")) callback();
+    else searchTimer = callback;
+    return 1;
+  },
   clearTimeout: () => { searchTimer = null; },
   Blob: class { constructor(parts) { this.parts = parts; } },
   URL: { createObjectURL: () => "blob:test", revokeObjectURL: () => {} },
@@ -1071,8 +1075,10 @@ const context = vm.createContext({
   projectRow.children[4].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lastExportProject, "p");
+  assert.match(elements["#projects-error"].textContent, /Exported .*openboard\.json/);
   elements["#export-data"].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#projects-error"].textContent, "Exported openboard.json.");
   elements["#import-merge"].listeners.click();
   elements["#import-file"].files = [{ text: async () => JSON.stringify({ format: "openboard" }) }];
   elements["#import-file"].listeners.change();

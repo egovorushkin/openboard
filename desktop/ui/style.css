@@ -131,6 +131,7 @@ dialog::backdrop { background: #0008; }
 .category-row strong { margin-right: auto; overflow-wrap: anywhere; }
 .category-row p { width: 100%; margin: 0; }
 #categories-error, #projects-error { color: light-dark(#a00000, #ffaaaa); }
+#projects-error.transfer-success { color: light-dark(#246b3a, #99d8aa); }
 #details-notes { resize: vertical; }
 .markdown-preview { min-height: 48px; padding: 8px 10px; border: 1px solid light-dark(#d0d1d8, #555762); border-radius: 8px; overflow-wrap: anywhere; }
 .markdown-preview > :first-child { margin-top: 0; }

@@ -640,17 +640,29 @@ function downloadJson(json, name) {
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
+  link.hidden = true;
+  document.body.append(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function showTransferMessage(message, success = false) {
+  projectsError.textContent = message;
+  projectsError.className = success ? "transfer-success" : "";
+  projectsError.hidden = false;
 }
 
 async function exportProject(project) {
   if (busy) return;
   projectsError.hidden = true;
   try {
-    downloadJson(await invoke("export_project", { projectId: project.id }), `${project.key.toLowerCase()}-openboard.json`);
+    const name = `${project.key.toLowerCase()}-openboard.json`;
+    downloadJson(await invoke("export_project", { projectId: project.id }), name);
+    showTransferMessage(`Exported ${name}.`, true);
   } catch (reason) {
     projectsError.textContent = `Could not export project: ${reason}`;
+    projectsError.className = "";
     projectsError.hidden = false;
   }
 }
@@ -659,8 +671,10 @@ exportData.addEventListener("click", () => run(async () => {
   projectsError.hidden = true;
   try {
     downloadJson(await invoke("export_data"), "openboard.json");
+    showTransferMessage("Exported openboard.json.", true);
   } catch (reason) {
     projectsError.textContent = `Could not export data: ${reason}`;
+    projectsError.className = "";
     projectsError.hidden = false;
   }
 }));
@@ -685,10 +699,10 @@ importFile.addEventListener("change", () => run(async () => {
     const summary = await invoke("import_data", { json: await file.text(), mode: importMode });
     await loadProjects();
     await refresh();
-    projectsError.textContent = `Imported ${summary.projects} projects and ${summary.tasks} work items.`;
-    projectsError.hidden = false;
+    showTransferMessage(`Imported ${summary.projects} projects and ${summary.tasks} work items.`, true);
   } catch (reason) {
     projectsError.textContent = `Could not import data: ${reason}`;
+    projectsError.className = "";
     projectsError.hidden = false;
   } finally {
     transferActionsDisabled(false);
