@@ -87,7 +87,7 @@ build output.
 ## Experimental Windows and Linux prototype
 
 The incomplete Tauri prototype in `desktop/` is separate from the native Mac app. It currently
-supports creating, editing, reordering, archiving and restoring projects, board lanes and work items
+supports a cross-project Home and project Overview, creating, editing, reordering, archiving and restoring projects, board lanes and work items
 (including directly in a lane), displaying
 and moving work items in lanes, editing work-item title, plain-text Markdown notes, type, priority
 and due date, viewing task history, archiving and restoring work items, cross-project search

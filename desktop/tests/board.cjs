@@ -26,6 +26,7 @@ class Element {
 
 const elements = Object.fromEntries(
   ["#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
+    "#home-open", "#home", "#overview", "#project-tabs", "#overview-open", "#board-open",
     "#manage-projects", "#projects-dialog", "#projects-error", "#projects-list", "#projects-actions", "#projects-retry",
     "#projects-close", "#project-editor", "#edit-project-name", "#edit-project-key", "#edit-project-notes", "#project-edit-cancel",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
@@ -876,6 +877,62 @@ const context = vm.createContext({
   elements["#projects-close"].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#heading"].textContent, "Renamed");
+  const dateCases = vm.runInContext(`dashboardTasks([
+    { id: "past", status: "todo", due_date: "2026-02-24" },
+    { id: "today", status: "doing", due_date: "2026-02-25" },
+    { id: "boundary", status: "todo", due_date: "2026-03-04" },
+    { id: "later", status: "todo", due_date: "2026-03-05" },
+    { id: "done", status: "done", due_date: "2026-02-24" }
+  ], new Date(2026, 1, 25))`, context);
+  assert.deepEqual(Array.from(dateCases.overdue, item => item.id), ["past"]);
+  assert.deepEqual(Array.from(dateCases.dueThisWeek, item => item.id), ["today", "boundary"]);
+  assert.deepEqual(Array.from(dateCases.dueSoon, item => item.id), ["past", "today", "boundary"]);
+  const dateOffset = days => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return vm.runInContext("dateString", context)(date);
+  };
+  const dashboardItem = { id: "dashboard", project_id: "p", lane_id: "a", number: 44,
+    title: "Dashboard task", status: "doing", due_date: dateOffset(-1), notes: "", kind: "task",
+    priority: "none", label_ids: ["label"], module_id: "module" };
+  const otherItem = { ...dashboardItem, id: "other-dashboard", project_id: "other", number: 45,
+    title: "Other task", due_date: dateOffset(7) };
+  const completedItem = { ...dashboardItem, id: "completed-dashboard", number: 46,
+    title: "Completed task", status: "done", completed_at: Date.now() };
+  tasks.push(dashboardItem, otherItem, completedItem);
+  elements["#home-open"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#home"].hidden, false);
+  const homeCards = elements["#home"].children[0].children;
+  assert.match(homeCards[0].children[1].textContent, /Dashboard task/);
+  assert.match(homeCards[1].children[1].textContent, /Other task/);
+  homeCards[1].children[1].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#task-details"].open, true);
+  assert.equal(elements["#details-title"].value, "Other task");
+  elements["#details-cancel"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  await vm.runInContext("selectedProject = 'p'; refresh()", context);
+  elements["#overview-open"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#overview"].hidden, false);
+  assert.equal(elements["#work"].hidden, true);
+  const overviewSections = elements["#overview"].children;
+  assert.equal(overviewSections[0].textContent, "Description");
+  assert.match(overviewSections[3].children[0].children[1].textContent, /Dashboard task/);
+  assert.match(overviewSections[3].children[1].children[1].textContent, /Completed task/);
+  overviewSections[3].children[1].children[1].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#details-title"].value, "Completed task");
+  elements["#details-cancel"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  elements["#overview"].children[4].children[0].children[1].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#work"].hidden, false);
+  assert.equal(elements["#filter-label"].value, "label");
+  tasks.splice(tasks.indexOf(dashboardItem), 1);
+  tasks.splice(tasks.indexOf(otherItem), 1);
+  tasks.splice(tasks.indexOf(completedItem), 1);
   elements["#view-layout"].value = "board";
   elements["#show-backlog"].checked = true;
   elements["#done-window"].value = "7";

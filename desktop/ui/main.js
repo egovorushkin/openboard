@@ -7,6 +7,12 @@ const heading = document.querySelector("#heading");
 const layoutHeading = document.querySelector("#layout-heading");
 const workHeading = document.querySelector("#work-heading");
 const work = document.querySelector("#work");
+const homeOpen = document.querySelector("#home-open");
+const home = document.querySelector("#home");
+const overview = document.querySelector("#overview");
+const projectTabs = document.querySelector("#project-tabs");
+const overviewOpen = document.querySelector("#overview-open");
+const boardOpen = document.querySelector("#board-open");
 const error = document.querySelector("#error");
 const projectForm = document.querySelector("#project-form");
 const manageProjects = document.querySelector("#manage-projects");
@@ -80,6 +86,7 @@ const detailsControls = [detailsTitle, detailsNotes, detailsKind, detailsPriorit
 const labelColors = ["indigo", "blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "gray"];
 const LAST_POSITION = 0xffffffff;
 let selectedProject = null;
+let selectedPage = "board";
 let currentProject = null;
 let projectDraft = null;
 let seenVersion = null;
@@ -188,7 +195,7 @@ function showError(message) {
 
 function setEditing(value) {
   editing = value;
-  for (const element of document.querySelectorAll("nav button, #manage-projects, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
+  for (const element of document.querySelectorAll("nav button, #home-open, #manage-projects, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #home button, #overview button, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
     if (value) {
       disabledBeforeEditing.set(element, element.disabled);
       element.disabled = true;
@@ -198,6 +205,166 @@ function setEditing(value) {
     }
   }
 }
+
+function dateString(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function dashboardTasks(items, now = new Date()) {
+  const today = dateString(now);
+  const horizon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
+  const limit = dateString(horizon);
+  const open = items.filter(task => task.status !== "done");
+  const due = open.filter(task => task.due_date && task.due_date <= limit)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date));
+  return {
+    open,
+    overdue: due.filter(task => task.due_date < today),
+    dueThisWeek: due.filter(task => task.due_date >= today),
+    dueSoon: due,
+    doing: open.filter(task => task.status === "doing"),
+    done: items.filter(task => task.status === "done")
+      .sort((a, b) => (b.completed_at || 0) - (a.completed_at || 0))
+  };
+}
+
+function dashboardCard(title) {
+  const card = document.createElement("section");
+  card.className = "dashboard-card";
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  card.append(heading);
+  return card;
+}
+
+function dashboardList(title, items, empty, max, projectsById) {
+  const card = dashboardCard(title);
+  if (!items.length) {
+    const text = document.createElement("p");
+    text.textContent = empty;
+    card.append(text);
+  }
+  for (const task of items.slice(0, max)) {
+    const project = projectsById.get(task.project_id);
+    if (!project) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "dashboard-task";
+    button.dataset.taskId = task.id;
+    button.textContent = `${project.key}-${task.number} · ${task.title}${task.due_date ? ` · ${task.due_date}` : ""}`;
+    button.addEventListener("click", () => run(async () => {
+      selectedProject = project.id;
+      if (selectedPage === "home") selectedPage = "board";
+      await refresh();
+      if (!currentProject || currentProject.id !== project.id) throw new Error("Project is no longer available.");
+      const currentTask = currentTasks.find(item => item.id === task.id);
+      if (!currentTask) throw new Error("Work item is no longer available.");
+      showTaskDetails(currentProject, currentTask);
+    }));
+    card.append(button);
+  }
+  return card;
+}
+
+async function renderHome(allProjects) {
+  const projectTasks = await Promise.all(allProjects.map(project => invoke("tasks", { projectId: project.id })));
+  const allTasks = projectTasks.flat();
+  const summary = dashboardTasks(allTasks);
+  const byId = new Map(allProjects.map(project => [project.id, project]));
+  const grid = document.createElement("div");
+  grid.className = "dashboard-grid";
+  grid.append(
+    dashboardList("Overdue", summary.overdue, "Nothing overdue.", 8, byId),
+    dashboardList("Due this week", summary.dueThisWeek, "Nothing due this week.", 8, byId),
+    dashboardList("In progress", summary.doing, "Nothing in progress.", 10, byId)
+  );
+  const projectsCard = dashboardCard("Projects");
+  if (!allProjects.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "Create a project to start planning.";
+    projectsCard.append(empty);
+  }
+  allProjects.forEach((project, index) => {
+    const items = projectTasks[index];
+    const done = items.filter(task => task.status === "done").length;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `${project.name} (${project.key}) · ${items.length - done} open · ${done}/${items.length} done`;
+    button.addEventListener("click", () => run(async () => {
+      selectedProject = project.id;
+      selectedPage = "overview";
+      await refresh();
+    }));
+    projectsCard.append(button);
+  });
+  home.replaceChildren(grid, projectsCard);
+}
+
+function renderOverview(project, items, labels, modules) {
+  const summary = dashboardTasks(items);
+  const byId = new Map([[project.id, project]]);
+  const description = document.createElement("p");
+  description.textContent = project.notes || "No description yet.";
+  const stats = document.createElement("div");
+  stats.className = "dashboard-grid dashboard-stats";
+  for (const [title, value] of [["Open", summary.open.length], ["In progress", summary.doing.length],
+    ["Overdue", summary.overdue.length], ["Done", summary.done.length]]) {
+    const card = dashboardCard(title);
+    const count = document.createElement("span");
+    count.className = "dashboard-stat";
+    count.textContent = String(value);
+    card.append(count);
+    stats.append(card);
+  }
+  const progress = dashboardCard("Progress");
+  const breakdown = document.createElement("p");
+  breakdown.textContent = [["backlog", "Backlog"], ["todo", "To Do"], ["doing", "In progress"], ["done", "Done"]]
+    .map(([status, title]) => `${title}: ${items.filter(task => task.status === status).length}`).join(" · ");
+  progress.append(breakdown);
+  const lists = document.createElement("div");
+  lists.className = "dashboard-grid";
+  lists.append(
+    dashboardList("Due soon", summary.dueSoon, "Nothing due in the next 7 days.", 8, byId),
+    dashboardList("Recently completed", summary.done, "Nothing finished yet.", 8, byId)
+  );
+  const categories = document.createElement("div");
+  categories.className = "dashboard-grid";
+  for (const [title, entries, filter, matches] of [
+    ["Labels", labels, filterLabel, (task, id) => (task.label_ids || []).includes(id)],
+    ["Modules", modules, filterModule, (task, id) => task.module_id === id]
+  ]) {
+    const card = dashboardCard(title);
+    if (!entries.length) {
+      const empty = document.createElement("p");
+      empty.textContent = `No ${title.toLowerCase()} yet.`;
+      card.append(empty);
+    }
+    for (const entry of entries) {
+      const related = items.filter(task => matches(task, entry.id));
+      const done = related.filter(task => task.status === "done").length;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `${entry.name} · ${done}/${related.length} done`;
+      button.addEventListener("click", () => run(async () => {
+        for (const control of [filterKind, filterPriority, filterLabel, filterModule]) control.value = "";
+        filter.value = entry.id;
+        selectedPage = "board";
+        await refresh();
+      }));
+      card.append(button);
+    }
+    categories.append(card);
+  }
+  overview.replaceChildren(description, stats, progress, lists, categories);
+}
+
+homeOpen.addEventListener("click", () => run(async () => {
+  selectedProject = null;
+  selectedPage = "home";
+  await refresh();
+}));
+overviewOpen.addEventListener("click", () => run(async () => { selectedPage = "overview"; await refresh(); }));
+boardOpen.addEventListener("click", () => run(async () => { selectedPage = "board"; await refresh(); }));
 
 function renderProjects(items) {
   projectsList.replaceChildren();
@@ -382,16 +549,28 @@ async function refresh() {
     button.setAttribute("aria-current", String(project.id === selectedProject));
     button.addEventListener("click", () => run(async () => {
       selectedProject = project.id;
+      selectedPage = "board";
       await refresh();
     }));
     projects.append(button);
   }
   const project = allProjects.find(item => item.id === selectedProject);
   currentProject = project || null;
-  heading.textContent = project ? project.name : "Select a project";
-  work.hidden = !project;
+  const isHome = !project && selectedPage === "home";
+  heading.textContent = project ? project.name : isHome ? "Home" : "Select a project";
+  homeOpen.setAttribute("aria-current", String(isHome));
+  home.hidden = !isHome;
+  projectTabs.hidden = !project;
+  overview.hidden = !project || selectedPage !== "overview";
+  work.hidden = !project || selectedPage !== "board";
+  overviewOpen.setAttribute("aria-current", String(selectedPage === "overview"));
+  boardOpen.setAttribute("aria-current", String(selectedPage === "board"));
+  layoutHeading.hidden = !project || selectedPage !== "board";
   tasks.replaceChildren();
-  if (!project) return;
+  if (!project) {
+    if (isHome) await renderHome(allProjects);
+    return;
+  }
   const [allLanes, allTasks, allLabels, allModules] = await Promise.all([
     invoke("lanes", { projectId: project.id }),
     invoke("tasks", { projectId: project.id }),
@@ -406,6 +585,7 @@ async function refresh() {
   updateFilterOptions(filterLabel, allLabels, "All labels", sameProject ? filterLabel.value : "");
   updateFilterOptions(filterModule, allModules, "All modules", sameProject ? filterModule.value : "");
   filterProject = project.id;
+  if (selectedPage === "overview") renderOverview(project, allTasks, allLabels, allModules);
   tasks.className = viewLayout.value === "list" ? "board list-view" : "board";
   layoutHeading.textContent = workHeading.textContent = viewLayout.value === "list" ? "List" : "Board";
   tasks.setAttribute("aria-label", layoutHeading.textContent);
@@ -853,6 +1033,7 @@ function addSearchResult(project, task) {
       searchQuery.disabled = searchClose.disabled = searchResults.inert = true;
       try {
         selectedProject = project.id;
+        selectedPage = "board";
         if (task) {
           for (const control of [filterKind, filterPriority, filterLabel, filterModule]) control.value = "";
         }
@@ -885,6 +1066,7 @@ async function closeTaskDetails() {
   setEditing(false);
   await refresh();
   [...document.querySelectorAll("#tasks .task-details-button")]
+    .concat([...document.querySelectorAll("#overview .dashboard-task")])
     .find(button => button.dataset.taskId === taskId)?.focus();
 }
 
@@ -1515,6 +1697,7 @@ projectForm.addEventListener("submit", event => {
   run(async () => {
     const project = await invoke("create_project", { name: document.querySelector("#project-name").value });
     selectedProject = project.id;
+    selectedPage = "board";
     projectForm.reset();
     await refresh();
   });

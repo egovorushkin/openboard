@@ -11,6 +11,7 @@
   <aside>
     <h1>OpenBoard</h1>
     <button id="search-open" type="button" aria-keyshortcuts="Control+K Meta+K">Search… (Ctrl+K)</button>
+    <button id="home-open" type="button">Home</button>
     <p class="subtitle">Projects</p>
     <nav id="projects" aria-label="Projects"></nav>
     <button id="manage-projects" type="button">Manage projects</button>
@@ -25,7 +26,13 @@
     <header class="page-header">
       <h2 id="heading">Select a project</h2>
       <span id="layout-heading">Board</span>
+      <nav id="project-tabs" aria-label="Project pages" hidden>
+        <button id="overview-open" type="button">Overview</button>
+        <button id="board-open" type="button">Work items</button>
+      </nav>
     </header>
+    <section id="home" class="dashboard" aria-label="Home" hidden></section>
+    <section id="overview" class="dashboard" aria-label="Project overview" hidden></section>
     <section id="work" hidden>
       <div class="board-header">
         <h3 id="work-heading">Board</h3>

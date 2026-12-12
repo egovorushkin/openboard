@@ -4,6 +4,8 @@ body { display: flex; margin: 0; min-height: 100vh; background: light-dark(#d5d9
 aside { width: 220px; flex: none; padding: 22px 12px; }
 h1 { margin: 0 8px 26px; font-size: 19px; }
 #search-open { width: 100%; margin-bottom: 20px; text-align: left; }
+#home-open { width: 100%; margin-bottom: 16px; text-align: left; }
+#home-open[aria-current="true"] { background: light-dark(#bbc3db, #454d67); font-weight: 600; }
 .subtitle { margin: 0 8px 8px; font-weight: 600; opacity: .7; }
 nav { display: grid; gap: 4px; }
 nav button { width: 100%; text-align: left; background: transparent; border-color: transparent; }
@@ -13,6 +15,17 @@ main { flex: 1; min-width: 0; margin: 8px 8px 8px 0; background: light-dark(#f5f
 .page-header { display: flex; align-items: center; gap: 20px; padding: 18px 22px; border-bottom: 1px solid light-dark(#dedee5, #393a43); }
 .page-header h2, .board-header h3 { margin: 0; font-size: 16px; }
 .page-header span { opacity: .6; }
+#project-tabs { display: flex; gap: 6px; margin-left: auto; }
+#project-tabs button { width: auto; text-align: center; border: 1px solid light-dark(#d0d1d8, #555762); }
+.dashboard { padding: 22px; max-width: 1100px; }
+.dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.dashboard-stats { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.dashboard-card { min-width: 0; padding: 14px; border-radius: 10px; background: light-dark(#e9e9ee, #2b2d35); }
+.dashboard > .dashboard-card { margin-bottom: 12px; }
+.dashboard-card h3 { margin: 0 0 10px; font-size: 15px; }
+.dashboard-card p { margin: 6px 0; overflow-wrap: anywhere; }
+.dashboard-card button { display: block; width: 100%; text-align: left; margin-top: 6px; overflow-wrap: anywhere; }
+.dashboard-stat { font-size: 22px; font-weight: 600; }
 .board-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 22px; }
 .board-help { margin: 0 22px 12px; font-size: 12px; opacity: .7; }
 .view-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 0 22px 12px; }
