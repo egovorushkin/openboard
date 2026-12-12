@@ -68,6 +68,7 @@ const detailsHeading = document.querySelector("#details-heading");
 const detailsError = document.querySelector("#details-error");
 const detailsTitle = document.querySelector("#details-title");
 const detailsNotes = document.querySelector("#details-notes");
+const detailsNotesPreview = document.querySelector("#details-notes-preview");
 const detailsKind = document.querySelector("#details-kind");
 const detailsPriority = document.querySelector("#details-priority");
 const detailsDue = document.querySelector("#details-due");
@@ -1158,6 +1159,170 @@ function openTaskDetails(project, task) {
   showTaskDetails(project, task);
 }
 
+function appendInlineMarkdown(container, text) {
+  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g;
+  let position = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > position) container.append(document.createTextNode(text.slice(position, match.index)));
+    const value = match[0];
+    if (value.startsWith("`")) {
+      const code = document.createElement("code");
+      code.textContent = value.slice(1, -1);
+      container.append(code);
+    } else if (value.startsWith("**")) {
+      const strong = document.createElement("strong");
+      appendInlineMarkdown(strong, value.slice(2, -2));
+      container.append(strong);
+    } else if (value.startsWith("~~")) {
+      const del = document.createElement("del");
+      appendInlineMarkdown(del, value.slice(2, -2));
+      container.append(del);
+    } else if (value.startsWith("*")) {
+      const em = document.createElement("em");
+      appendInlineMarkdown(em, value.slice(1, -1));
+      container.append(em);
+    } else {
+      const close = value.indexOf("](");
+      const label = value.slice(1, close);
+      const url = value.slice(close + 2, -1);
+      if (/^(https?:\/\/|mailto:)/i.test(url)) {
+        const link = document.createElement("a");
+        link.href = url;
+        link.textContent = label;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        container.append(link);
+      } else {
+        container.append(document.createTextNode(label));
+      }
+    }
+    position = match.index + value.length;
+  }
+  if (position < text.length) container.append(document.createTextNode(text.slice(position)));
+}
+
+function renderMarkdown(container, markdown) {
+  container.replaceChildren();
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  let paragraph = [];
+  let fence = null;
+  let fenced = [];
+
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    const p = document.createElement("p");
+    appendInlineMarkdown(p, paragraph.join(" "));
+    container.append(p);
+    paragraph = [];
+  };
+
+  for (const line of lines) {
+    const fenceMatch = line.match(/^```(.*)$/);
+    if (fenceMatch) {
+      if (fence !== null) {
+        const pre = document.createElement("pre");
+        const code = document.createElement("code");
+        code.textContent = fenced.join("\n");
+        pre.append(code);
+        container.append(pre);
+        fence = null;
+        fenced = [];
+      } else {
+        flushParagraph();
+        fence = fenceMatch[1].trim();
+      }
+      continue;
+    }
+    if (fence !== null) {
+      fenced.push(line);
+      continue;
+    }
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (heading) {
+      flushParagraph();
+      const h = document.createElement(`h${heading[1].length}`);
+      appendInlineMarkdown(h, heading[2]);
+      container.append(h);
+      continue;
+    }
+    if (/^(\s*[-*_]){3,}\s*$/.test(line)) {
+      flushParagraph();
+      container.append(document.createElement("hr"));
+      continue;
+    }
+    const quote = line.match(/^>\s?(.*)$/);
+    if (quote) {
+      flushParagraph();
+      const block = document.createElement("blockquote");
+      appendInlineMarkdown(block, quote[1]);
+      container.append(block);
+      continue;
+    }
+    const checklist = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.+)$/);
+    if (checklist) {
+      flushParagraph();
+      const label = document.createElement("div");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = checklist[1].toLowerCase() === "x";
+      input.disabled = true;
+      label.append(input);
+      appendInlineMarkdown(label, checklist[2]);
+      container.append(label);
+      continue;
+    }
+    const list = line.match(/^\s*[-*]\s+(.+)$/);
+    if (list) {
+      flushParagraph();
+      const ul = document.createElement("ul");
+      const li = document.createElement("li");
+      appendInlineMarkdown(li, list[1]);
+      ul.append(li);
+      container.append(ul);
+      continue;
+    }
+    if (!line.trim()) flushParagraph();
+    else paragraph.push(line.trim());
+  }
+  flushParagraph();
+  if (fenced.length) {
+    const pre = document.createElement("pre");
+    const code = document.createElement("code");
+    code.textContent = fenced.join("\n");
+    pre.append(code);
+    container.append(pre);
+  }
+}
+
+function showNotesPreview() {
+  if (!detailsTask) return;
+  renderMarkdown(detailsNotesPreview, detailsNotes.value);
+  const hasNotes = Boolean(detailsNotes.value.trim());
+  detailsNotesPreview.hidden = !hasNotes;
+  detailsNotes.hidden = hasNotes;
+}
+
+function editNotes() {
+  detailsNotesPreview.hidden = true;
+  detailsNotes.hidden = false;
+  detailsNotes.focus();
+}
+
+detailsNotes.addEventListener("focus", editNotes);
+detailsNotes.addEventListener("input", () => renderMarkdown(detailsNotesPreview, detailsNotes.value));
+detailsNotes.addEventListener("blur", showNotesPreview);
+detailsNotesPreview.addEventListener("click", editNotes);
+detailsNotes.addEventListener("keydown", event => {
+  if (!(event.ctrlKey || event.metaKey) || !["b", "i"].includes(event.key.toLowerCase())) return;
+  event.preventDefault();
+  const marker = event.key.toLowerCase() === "b" ? "**" : "*";
+  const start = detailsNotes.selectionStart;
+  const end = detailsNotes.selectionEnd;
+  const selected = detailsNotes.value.slice(start, end);
+  detailsNotes.setRangeText(`${marker}${selected || "text"}${marker}`, start, end, "select");
+  detailsNotes.dispatchEvent(new Event("input"));
+});
+
 function showTaskDetails(project, task) {
   closeMenu();
   detailsTask = task;
@@ -1201,6 +1366,7 @@ function showTaskDetails(project, task) {
   detailsHistory.open = false;
   historyRequests.delete(historyContent);
   historyContent.replaceChildren();
+  showNotesPreview();
   details.showModal();
   setEditing(true);
   detailsTitle.focus();

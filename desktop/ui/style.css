@@ -131,6 +131,13 @@ dialog::backdrop { background: #0008; }
 .category-row p { width: 100%; margin: 0; }
 #categories-error, #projects-error { color: light-dark(#a00000, #ffaaaa); }
 #details-notes { resize: vertical; }
+.markdown-preview { min-height: 48px; padding: 8px 10px; border: 1px solid light-dark(#d0d1d8, #555762); border-radius: 8px; overflow-wrap: anywhere; }
+.markdown-preview > :first-child { margin-top: 0; }
+.markdown-preview > :last-child { margin-bottom: 0; }
+.markdown-preview pre { overflow-x: auto; padding: 10px; border-radius: 8px; background: light-dark(#eaebef, #17181d); }
+.markdown-preview code { font-family: ui-monospace, monospace; }
+.markdown-preview blockquote { margin-left: 0; padding-left: 12px; border-left: 3px solid light-dark(#9ea1ad, #686b78); opacity: .85; }
+.markdown-preview input[type="checkbox"] { margin-right: 6px; }
 .details-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 #details-archive { margin-right: auto; }
 #details-error, #archive-error { color: light-dark(#a00000, #ffaaaa); margin: 0; }

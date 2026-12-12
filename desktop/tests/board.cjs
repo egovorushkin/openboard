@@ -8,8 +8,10 @@ class Element {
     this.children = []; this.attributes = {}; this.listeners = {}; this.dataset = {};
     this.style = { setProperty(name, value) { this[name] = value; } };
   }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
+  get textContent() { return this._textContent ?? this.children.map(child => child.textContent).join(""); }
+  set textContent(value) { this._textContent = value; }
+  append(...children) { delete this._textContent; this.children.push(...children); }
+  replaceChildren(...children) { delete this._textContent; this.children = children; }
   setAttribute(name, value) { this.attributes[name] = value; }
   getAttribute(name) { return this.attributes[name] ?? null; }
   removeAttribute(name) { delete this.attributes[name]; }
@@ -39,7 +41,7 @@ const elements = Object.fromEntries(
     "#edit-theme-mode", "#edit-theme-count", "#edit-theme-intensity", "#edit-theme-grain",
     "#theme-color-1", "#theme-color-2", "#theme-color-3", "#theme-color-label-1", "#theme-color-label-2", "#theme-color-label-3",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
-    "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-module", "#details-labels", "#details-cancel", "#details-save",
+    "#details-notes", "#details-notes-preview", "#details-kind", "#details-priority", "#details-due", "#details-module", "#details-labels", "#details-cancel", "#details-save",
     "#details-archive", "#details-history", "#history-content", "#archive-open", "#archive-dialog",
     "#archive-heading", "#archive-error", "#archive-list", "#archive-refresh", "#archive-close",
     "#search-open", "#search-dialog", "#search-query", "#search-status", "#search-results", "#search-close",
@@ -601,6 +603,11 @@ const context = vm.createContext({
   assert.equal(versionCalls, detailsPoll);
   elements["#details-title"].value = "Changed";
   elements["#details-notes"].value = "# Notes\n\n- item";
+  elements["#details-notes"].listeners.input();
+  elements["#details-notes"].listeners.blur();
+  assert.equal(elements["#details-notes-preview"].hidden, false);
+  assert.equal(elements["#details-notes"].hidden, true);
+  assert.match(elements["#details-notes-preview"].textContent, /Notes/);
   elements["#details-kind"].value = "bug";
   elements["#details-priority"].value = "high";
   elements["#details-due"].value = "2026-12-15";
