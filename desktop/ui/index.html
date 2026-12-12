@@ -201,9 +201,14 @@
         <fieldset id="details-labels"><legend>Labels</legend></fieldset>
       </div>
       <div class="inspector-group">
-        <label for="details-notes">Notes (Markdown)</label>
+        <div class="notes-toolbar">
+          <label for="details-notes">Notes (Markdown)</label>
+          <button id="notes-edit" type="button" aria-controls="details-notes" aria-pressed="true">Edit</button>
+          <button id="notes-preview" type="button" aria-controls="details-notes-preview" aria-pressed="false">Preview</button>
+        </div>
         <textarea id="details-notes" rows="6"></textarea>
-        <div id="details-notes-preview" class="markdown-preview" aria-label="Rendered Markdown" hidden></div>
+        <div id="details-notes-preview" class="markdown-preview" role="region" aria-label="Rendered Markdown" tabindex="0" hidden></div>
+        <p class="notes-help">Ctrl+B / Ctrl+I format selected text. Checklist changes stay in the draft until Save.</p>
       </div>
       <p id="details-meta" class="inspector-meta" hidden></p>
       <div class="details-actions">

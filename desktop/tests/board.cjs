@@ -45,7 +45,7 @@ const elements = Object.fromEntries(
     "#edit-theme-mode", "#edit-theme-count", "#edit-theme-intensity", "#edit-theme-grain",
     "#theme-color-1", "#theme-color-2", "#theme-color-3", "#theme-color-label-1", "#theme-color-label-2", "#theme-color-label-3",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
-    "#details-notes", "#details-notes-preview", "#details-kind", "#details-priority", "#details-due", "#details-module", "#details-labels", "#details-cancel", "#details-save",
+    "#details-notes", "#details-notes-preview", "#notes-edit", "#notes-preview", "#details-kind", "#details-priority", "#details-due", "#details-module", "#details-labels", "#details-cancel", "#details-save",
     "#details-archive", "#details-history", "#details-tab", "#history-tab", "#details-expand", "#details-close", "#details-meta", "#history-content", "#archive-open", "#archive-dialog",
     "#archive-heading", "#archive-error", "#archive-list", "#archive-refresh", "#archive-close",
     "#search-open", "#search-dialog", "#search-query", "#search-status", "#search-results", "#search-close",
@@ -123,9 +123,15 @@ let lastExportProject;
 let lastImport;
 let transferCancelled = false;
 let transferError = false;
+let clipboardText;
+let clipboardError = false;
 const documentListeners = {};
 const windowListeners = {};
 const context = vm.createContext({
+  navigator: { clipboard: { writeText: async text => {
+    if (clipboardError) throw new Error("Clipboard denied");
+    clipboardText = text;
+  } } },
   window: { innerWidth: 1200, innerHeight: 800, addEventListener: (name, callback) => { windowListeners[name] = callback; },
     localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, value) },
     confirm: () => true,
@@ -318,7 +324,7 @@ const context = vm.createContext({
       ? elements["#tasks"].children.flatMap(lane => lane.children).flatMap(row => row.children)
         .filter(element => element.classList.contains("task-title"))
       : [],
-    createElement: () => new Element(),
+    createElement: tag => Object.assign(new Element(), { tagName: tag.toUpperCase() }),
     createTextNode: text => Object.assign(new Element(), { textContent: text }),
     elementFromPoint: () => dropTarget,
   },
@@ -713,9 +719,47 @@ const context = vm.createContext({
   assert.equal(elements["#details-heading"].textContent, "P-1");
   assert.equal(elements["#details-title"].value, "Changed");
   assert.match(elements["#details-error"].textContent, /Save or cancel/);
+  const markdown = "- [ ] First\r\n+ [X] **Second**\r\n\r\n````markdown\r\n```js\r\nconst value = '<script>';\r\n```\r\n````\r\n\r\n###### Small heading\r\n3. Third item";
+  elements["#details-notes"].value = markdown;
+  elements["#notes-preview"].listeners.click();
+  let notePreview = elements["#details-notes-preview"];
+  assert.equal(notePreview.hidden, false);
+  assert.equal(elements["#notes-preview"].getAttribute("aria-pressed"), "true");
+  const firstCheck = notePreview.children[0].children[0];
+  assert.equal(firstCheck.disabled, false);
+  firstCheck.checked = true;
+  firstCheck.listeners.change();
+  assert.equal(elements["#details-notes"].value, markdown.replace("- [ ] First", "- [x] First"));
+  assert.notEqual(tasks[0].notes, elements["#details-notes"].value);
+  assert.equal(notePreview.children[1].children[0].checked, true);
+  const codeBlock = notePreview.children.find(child => child.className === "markdown-code");
+  assert.equal(codeBlock.children[0].children[0].textContent, "markdown");
+  await codeBlock.children[0].children[1].listeners.click();
+  assert.equal(clipboardText, "```js\nconst value = '<script>';\n```");
+  clipboardError = true;
+  await codeBlock.children[0].children[1].listeners.click();
+  assert.match(elements["#details-error"].textContent, /Could not copy code.*Clipboard denied/);
+  assert.equal(codeBlock.children[0].children[1].disabled, false);
+  clipboardError = false;
+  assert.equal(notePreview.children.at(-2).tagName, "H6");
+  assert.equal(notePreview.children.at(-1).tagName, "OL");
+  assert.equal(notePreview.children.at(-1).start, 3);
+  elements["#notes-edit"].listeners.click();
+  assert.equal(elements["#details-notes"].hidden, false);
+  assert.equal(elements["#notes-edit"].getAttribute("aria-pressed"), "true");
+  assert.equal(elements["#details-notes"].focused, true);
+  elements["#details-notes"].value = "~~~js\n\n~~~\n\n[unsafe](javascript:alert)\n\n<script>text</script>";
+  elements["#notes-preview"].listeners.click();
+  assert.equal(notePreview.children[0].children[1].children[0].textContent, "");
+  assert.equal(notePreview.children[1].children[0].tagName, undefined);
+  assert.equal(notePreview.children[2].textContent, "<script>text</script>");
+  elements["#details-notes"].value = "";
+  elements["#notes-preview"].listeners.click();
+  assert.equal(notePreview.hidden, false);
+  assert.equal(notePreview.children.length, 0);
   elements["#details-notes"].value = "# Notes\n\n- item";
   elements["#details-notes"].listeners.input();
-  elements["#details-notes"].listeners.blur();
+  elements["#notes-preview"].listeners.click();
   assert.equal(elements["#details-notes-preview"].hidden, false);
   assert.equal(elements["#details-notes"].hidden, true);
   assert.match(elements["#details-notes-preview"].textContent, /Notes/);
@@ -747,6 +791,8 @@ const context = vm.createContext({
   detailsWait = new Promise(resolve => { finishSave = resolve; });
   elements["#details-form"].listeners.submit({ preventDefault() {} });
   assert.equal(elements["#details-notes"].disabled, true);
+  assert.equal(elements["#details-notes-preview"].inert, true);
+  assert.equal(elements["#notes-edit"].disabled, true);
   assert.equal(elements["#details-cancel"].disabled, true);
   finishSave();
   await new Promise(resolve => setImmediate(resolve));
@@ -761,10 +807,17 @@ const context = vm.createContext({
   const savedRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
   taskActions(savedRow).children[1].listeners.click();
   elements["#details-title"].value = "Discarded";
+  elements["#details-notes"].value = "- [ ] Cancel check";
+  elements["#notes-preview"].listeners.click();
+  const cancelledCheck = elements["#details-notes-preview"].children[0].children[0];
+  cancelledCheck.checked = true;
+  cancelledCheck.listeners.change();
+  assert.equal(elements["#details-notes"].value, "- [x] Cancel check");
   documentListeners.keydown({ key: "Escape", preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#task-details"].open, false);
   assert.equal(tasks[0].title, "Changed");
+  assert.equal(tasks[0].notes, "# Notes\n\n- item");
   const closeRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
   closeRow.children[1].listeners.click();
   elements["#details-title"].value = "Discarded by close";

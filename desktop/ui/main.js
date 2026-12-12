@@ -81,6 +81,8 @@ const detailsError = document.querySelector("#details-error");
 const detailsTitle = document.querySelector("#details-title");
 const detailsNotes = document.querySelector("#details-notes");
 const detailsNotesPreview = document.querySelector("#details-notes-preview");
+const notesEdit = document.querySelector("#notes-edit");
+const notesPreview = document.querySelector("#notes-preview");
 const detailsKind = document.querySelector("#details-kind");
 const detailsPriority = document.querySelector("#details-priority");
 const detailsDue = document.querySelector("#details-due");
@@ -124,7 +126,7 @@ const categoryColorLabel = document.querySelector("#category-color-label");
 const categoryDescription = document.querySelector("#category-description");
 const categoryDescriptionLabel = document.querySelector("#category-description-label");
 const categoryCancel = document.querySelector("#category-cancel");
-const detailsControls = [detailsTitle, detailsNotes, detailsKind, detailsPriority, detailsDue, detailsModule, detailsLabels, detailsSave, detailsCancel, detailsArchive, detailsTab, historyTab, detailsExpand, detailsClose];
+const detailsControls = [detailsTitle, detailsNotes, notesEdit, notesPreview, detailsKind, detailsPriority, detailsDue, detailsModule, detailsLabels, detailsSave, detailsCancel, detailsArchive, detailsTab, historyTab, detailsExpand, detailsClose];
 const labelColors = ["indigo", "blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "gray"];
 const LAST_POSITION = 0xffffffff;
 let selectedProject = null;
@@ -1500,7 +1502,7 @@ function appendInlineMarkdown(container, text) {
   if (position < text.length) container.append(document.createTextNode(text.slice(position)));
 }
 
-function renderMarkdown(container, markdown) {
+function renderMarkdown(container, markdown, { onChecklist, onCopy } = {}) {
   container.replaceChildren();
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   let paragraph = [];
@@ -1515,28 +1517,46 @@ function renderMarkdown(container, markdown) {
     paragraph = [];
   };
 
-  for (const line of lines) {
-    const fenceMatch = line.match(/^```(.*)$/);
-    if (fenceMatch) {
-      if (fence !== null) {
-        const pre = document.createElement("pre");
-        const code = document.createElement("code");
-        code.textContent = fenced.join("\n");
-        pre.append(code);
-        container.append(pre);
-        fence = null;
-        fenced = [];
-      } else {
-        flushParagraph();
-        fence = fenceMatch[1].trim();
-      }
-      continue;
+  const flushCode = () => {
+    const block = document.createElement("div");
+    block.className = "markdown-code";
+    const header = document.createElement("div");
+    header.className = "markdown-code-header";
+    const language = document.createElement("span");
+    language.textContent = fence.language || "Code";
+    header.append(language);
+    const text = fenced.join("\n");
+    if (onCopy) {
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.textContent = "Copy";
+      copy.setAttribute("aria-label", "Copy code block");
+      copy.addEventListener("click", () => onCopy(text, copy));
+      header.append(copy);
     }
+    const pre = document.createElement("pre");
+    const code = document.createElement("code");
+    code.textContent = text;
+    pre.append(code);
+    block.append(header, pre);
+    container.append(block);
+    fence = null;
+    fenced = [];
+  };
+
+  for (const [lineIndex, line] of lines.entries()) {
+    const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
     if (fence !== null) {
-      fenced.push(line);
+      if (fenceMatch && fenceMatch[1][0] === fence.marker && fenceMatch[1].length >= fence.length && !fenceMatch[2].trim()) flushCode();
+      else fenced.push(line);
       continue;
     }
-    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (fenceMatch) {
+      flushParagraph();
+      fence = { marker: fenceMatch[1][0], length: fenceMatch[1].length, language: fenceMatch[2].trim() };
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
       flushParagraph();
       const h = document.createElement(`h${heading[1].length}`);
@@ -1557,23 +1577,28 @@ function renderMarkdown(container, markdown) {
       container.append(block);
       continue;
     }
-    const checklist = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.+)$/);
+    const checklist = line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/);
     if (checklist) {
       flushParagraph();
-      const label = document.createElement("div");
+      const label = document.createElement("label");
+      label.className = "markdown-checklist";
       const input = document.createElement("input");
       input.type = "checkbox";
       input.checked = checklist[1].toLowerCase() === "x";
-      input.disabled = true;
-      label.append(input);
-      appendInlineMarkdown(label, checklist[2]);
+      input.disabled = !onChecklist;
+      if (onChecklist) input.addEventListener("change", () => onChecklist(lineIndex, input.checked));
+      const text = document.createElement("span");
+      appendInlineMarkdown(text, checklist[2]);
+      label.append(input, text);
       container.append(label);
       continue;
     }
-    const list = line.match(/^\s*[-*]\s+(.+)$/);
+    const list = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.+)$/);
     if (list) {
       flushParagraph();
-      const ul = document.createElement("ul");
+      const ordered = line.match(/^\s*(\d+)[.)]/);
+      const ul = document.createElement(ordered ? "ol" : "ul");
+      if (ordered) ul.start = Number(ordered[1]);
       const li = document.createElement("li");
       appendInlineMarkdown(li, list[1]);
       ul.append(li);
@@ -1584,33 +1609,67 @@ function renderMarkdown(container, markdown) {
     else paragraph.push(line.trim());
   }
   flushParagraph();
-  if (fenced.length) {
-    const pre = document.createElement("pre");
-    const code = document.createElement("code");
-    code.textContent = fenced.join("\n");
-    pre.append(code);
-    container.append(pre);
-  }
+  if (fence !== null) flushCode();
 }
 
-function showNotesPreview() {
+function renderNotesPreview() {
+  const task = detailsTask;
+  renderMarkdown(detailsNotesPreview, detailsNotes.value, {
+    onChecklist: (lineIndex, checked) => {
+      if (busy || !task || detailsTask !== task) return;
+      const lines = detailsNotes.value.split("\n");
+      lines[lineIndex] = lines[lineIndex].replace(/^(\s*[-*+]\s+\[)[ xX](\]\s+)/, `$1${checked ? "x" : " "}$2`);
+      detailsNotes.value = lines.join("\n");
+    },
+    onCopy: async (text, button) => {
+      if (busy || !task || detailsTask !== task) return;
+      button.disabled = true;
+      button.textContent = "Copy";
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
+        await navigator.clipboard.writeText(text);
+        button.textContent = "Copied";
+      } catch (reason) {
+        if (detailsTask === task) {
+          detailsError.textContent = `Could not copy code: ${reason}`;
+          detailsError.hidden = false;
+        }
+      } finally {
+        button.disabled = false;
+      }
+    }
+  });
+}
+
+function showNotesPreview(force = false) {
   if (!detailsTask) return;
-  renderMarkdown(detailsNotesPreview, detailsNotes.value);
-  const hasNotes = Boolean(detailsNotes.value.trim());
+  renderNotesPreview();
+  const hasNotes = force === true || Boolean(detailsNotes.value.trim());
   detailsNotesPreview.hidden = !hasNotes;
   detailsNotes.hidden = hasNotes;
+  notesEdit.setAttribute("aria-pressed", String(!hasNotes));
+  notesPreview.setAttribute("aria-pressed", String(hasNotes));
 }
 
 function editNotes() {
   detailsNotesPreview.hidden = true;
   detailsNotes.hidden = false;
+  notesEdit.setAttribute("aria-pressed", "true");
+  notesPreview.setAttribute("aria-pressed", "false");
   detailsNotes.focus();
 }
 
 detailsNotes.addEventListener("focus", editNotes);
-detailsNotes.addEventListener("input", () => renderMarkdown(detailsNotesPreview, detailsNotes.value));
-detailsNotes.addEventListener("blur", showNotesPreview);
-detailsNotesPreview.addEventListener("click", editNotes);
+detailsNotes.addEventListener("input", renderNotesPreview);
+notesEdit.addEventListener("click", () => { if (!busy && detailsTask) editNotes(); });
+notesPreview.addEventListener("click", () => {
+  if (busy || !detailsTask) return;
+  showNotesPreview(true);
+  detailsNotesPreview.focus();
+});
+detailsNotesPreview.addEventListener("click", event => {
+  if (!busy && !event.target.closest("a, button, input, label")) editNotes();
+});
 detailsNotes.addEventListener("keydown", event => {
   if (!(event.ctrlKey || event.metaKey) || !["b", "i"].includes(event.key.toLowerCase())) return;
   event.preventDefault();
@@ -1952,6 +2011,7 @@ detailsForm.addEventListener("submit", event => {
   run(async () => {
     detailsError.hidden = true;
     detailsControls.forEach(control => { control.disabled = true; });
+    detailsNotesPreview.inert = true;
     try {
       await invoke("save_task_details", {
         original: detailsTask,
@@ -1965,6 +2025,7 @@ detailsForm.addEventListener("submit", event => {
       return;
     } finally {
       detailsControls.forEach(control => { control.disabled = false; });
+      detailsNotesPreview.inert = false;
     }
     await closeTaskDetails();
   });
@@ -2017,6 +2078,7 @@ detailsArchive.addEventListener("click", () => {
   run(async () => {
     detailsError.hidden = true;
     detailsControls.forEach(control => { control.disabled = true; });
+    detailsNotesPreview.inert = true;
     try {
       await invoke("archive_task", { taskId: detailsTask.id });
     } catch (reason) {
@@ -2025,6 +2087,7 @@ detailsArchive.addEventListener("click", () => {
       return;
     } finally {
       detailsControls.forEach(control => { control.disabled = false; });
+      detailsNotesPreview.inert = false;
     }
     await closeTaskDetails();
   });

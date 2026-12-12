@@ -118,6 +118,10 @@ Its end buttons open Manage projects and the existing New project form.
 Overview includes a project header, status-colored counts and a proportional progress bar.
 Due and completed work items use compact rows; labels and modules include completion bars.
 Management dialogs keep their header and closing actions visible while their content scrolls.
+Notes have keyboard-accessible Edit/Preview controls. Preview checklists edit only the draft
+until Save; Cancel discards them. Fenced code shows its language and a Copy button; clipboard
+failures are reported. Headings, bullet and numbered lists, quotes, rules and inline formatting
+are supported. This is source/preview editing, not the Mac app's per-line live preview or syntax coloring.
 It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
 the latest changes still need testing there. Windows has not been tested.
 Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases
