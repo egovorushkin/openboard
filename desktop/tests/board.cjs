@@ -9,6 +9,7 @@ class Element {
   replaceChildren(...children) { this.children = children; }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
+  contains(element) { return this === element || this.children.some(child => child.contains(element)); }
   cloneNode() { return new Element(); }
   getBoundingClientRect() { return { left: 10, top: 20, width: 200, height: 100 }; }
   remove() { this.removed = true; }
@@ -34,6 +35,8 @@ let laneError = false;
 let renameLaneError = false;
 let deleteLaneError = false;
 let reorderError = false;
+let statusError = false;
+let lastStatus;
 let lastReorder;
 let lastDelete;
 let lastCreate;
@@ -86,6 +89,15 @@ const context = vm.createContext({
       const backlogCount = lanes.filter(item => item.status === "backlog").length;
       lanes.splice(backlogCount + args.index, 0, lane);
       return lanes;
+    }
+    if (command === "set_lane_status") {
+      if (statusError) throw new Error("Cannot change lane status");
+      const lane = lanes.find(item => item.id === args.laneId);
+      if (!lane || lane.status === "backlog" || args.status === "backlog") throw new Error("Invalid status");
+      lastStatus = args;
+      lane.status = args.status;
+      tasks.filter(task => task.lane_id === lane.id).forEach(task => { task.status = args.status; });
+      return lane;
     }
     if (command === "create_task") {
       lastCreate = args;
@@ -237,8 +249,19 @@ const context = vm.createContext({
   assert.equal(laneForm().textContent, "+ Add lane");
 
   const header = () => elements["#tasks"].children[2].children[0];
-  assert.equal(header().children[1].attributes["aria-label"], "Rename Review lane");
-  header().children[1].listeners.click();
+  const menuAt = index => elements["#tasks"].children[index].children[0].children[1];
+  const actionAt = (index, text) => menuAt(index).children[1].children.find(item => item.textContent === text);
+  assert.equal(menuAt(2).children[0].attributes["aria-label"], "Options for Review lane");
+  menuAt(2).children[0].listeners.click();
+  assert.equal(menuAt(2).children[1].hidden, false);
+  const menuPoll = versionCalls;
+  poll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(versionCalls, menuPoll);
+  documentListeners.keydown({ key: "Escape", preventDefault() {} });
+  assert.equal(menuAt(2).children[1].hidden, true);
+  assert.equal(menuAt(2).children[0].focused, true);
+  actionAt(2, "Rename…").listeners.click();
   form = header().children[0];
   assert.equal(form.children[0].value, "Review");
   form.children[0].value = "In review";
@@ -262,10 +285,10 @@ const context = vm.createContext({
   form.listeners.submit({ preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(header().children[0].textContent, "In review  1");
-  assert.equal(header().children[1].attributes["aria-label"], "Rename In review lane");
+  assert.equal(menuAt(2).children[0].attributes["aria-label"], "Options for In review lane");
   assert.equal(tasks.at(-1).lane_id, lanes[2].id);
   assert.equal(lanes[2].status, "doing");
-  header().children[1].listeners.click();
+  actionAt(2, "Rename…").listeners.click();
   form = header().children[0];
   form.children[0].value = "Cancelled";
   form.listeners.keydown({ key: "Escape", preventDefault() {} });
@@ -277,15 +300,16 @@ const context = vm.createContext({
   lanes[1].status = "todo";
   await vm.runInContext("refresh()", context);
   assert.equal(elements["#tasks"].children[0].children[0].children.length, 2);
-  assert.equal(header().children[2].attributes["aria-label"], "Delete In review lane");
-  header().children[2].listeners.click();
+  assert.equal(menuAt(0).children[1].children.length, 1);
+  assert.equal(actionAt(2, "Delete lane…").textContent, "Delete lane…");
+  actionAt(2, "Delete lane…").listeners.click();
   form = header().children[0];
   assert.match(form.children[0].textContent, /Custom/);
   form.children[2].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lanes.length, 3);
   assert.equal(tasks.at(-1).lane_id, lanes[2].id);
-  header().children[2].listeners.click();
+  actionAt(2, "Delete lane…").listeners.click();
   form = header().children[0];
   deleteLaneError = true;
   form.listeners.submit({ preventDefault() {} });
@@ -301,7 +325,7 @@ const context = vm.createContext({
   assert.equal(lanes.length, 2);
   assert.equal(tasks.at(-1).lane_id, "b");
   assert.equal(tasks.at(-1).status, "todo");
-  elements["#tasks"].children[1].children[0].children[2].listeners.click();
+  actionAt(1, "Delete lane…").listeners.click();
   form = elements["#tasks"].children[1].children[0].children[0];
   assert.match(form.children[0].textContent, /Backlog/);
   form.listeners.keydown({ key: "Escape", preventDefault() {} });
@@ -310,28 +334,42 @@ const context = vm.createContext({
 
   lanes.push({ id: "c", name: "Review", status: "doing" }, { id: "d", name: "Done", status: "done" });
   await vm.runInContext("refresh()", context);
-  const laneOrder = index => elements["#tasks"].children[index].children[0].children.at(-1);
   assert.equal(elements["#tasks"].children[0].children[0].children.length, 2);
-  assert.equal(laneOrder(1).attributes["aria-label"], "Move Custom lane");
-  assert.equal(laneOrder(1).children[1].disabled, true);
-  assert.equal(laneOrder(3).children[2].disabled, true);
-  laneOrder(2).value = "left";
+  assert.equal(actionAt(1, "Move left").disabled, true);
+  assert.equal(actionAt(3, "Move right").disabled, true);
   reorderError = true;
-  laneOrder(2).listeners.change();
+  actionAt(2, "Move left").listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.match(elements["#error"].textContent, /Cannot reorder lane/);
-  assert.equal(laneOrder(2).value, "");
   assert.equal(lanes[2].id, "c");
   reorderError = false;
-  laneOrder(2).value = "left";
-  laneOrder(2).listeners.change();
+  actionAt(2, "Move left").listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lastReorder.laneId, "c");
   assert.equal(lastReorder.index, 0);
   assert.deepEqual(lanes.map(lane => lane.id), ["a", "c", "b", "d"]);
   assert.equal(tasks.at(-1).lane_id, "b");
-  laneOrder(1).value = "right";
-  laneOrder(1).listeners.change();
+  actionAt(1, "Move right").listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(lanes.map(lane => lane.id), ["a", "b", "c", "d"]);
+
+  assert.equal(actionAt(1, "To Do").attributes["aria-pressed"], "true");
+  statusError = true;
+  actionAt(1, "Done").listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#error"].textContent, /Cannot change lane status/);
+  assert.equal(lanes[1].status, "todo");
+  assert.equal(tasks.at(-1).status, "todo");
+  statusError = false;
+  actionAt(1, "Done").listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lastStatus.laneId, "b");
+  assert.equal(lastStatus.status, "done");
+  assert.equal(lanes[1].status, "done");
+  assert.equal(tasks.at(-1).status, "done");
+  assert.equal(actionAt(1, "Done").attributes["aria-pressed"], "true");
+  assert.equal(actionAt(1, "Move left").disabled, true);
+  actionAt(1, "In Progress").listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(tasks.at(-1).status, "doing");
 })().catch(error => { console.error(error); process.exitCode = 1; });

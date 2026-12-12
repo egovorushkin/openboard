@@ -25,11 +25,17 @@ button:disabled { cursor: default; opacity: .5; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #478ce8; outline-offset: 2px; }
 .board { display: flex; align-items: stretch; gap: 12px; padding: 4px 16px 16px; overflow-x: auto; min-height: 60vh; }
 .lane { flex: 1 0 220px; max-width: 320px; background: light-dark(#e9e9ee, #2b2d35); border-radius: 12px; padding: 10px; }
-.lane-header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.lane-header { display: flex; align-items: flex-start; gap: 6px; }
 .lane h4 { margin: 3px 4px 12px; font-size: 14px; }
 .lane-header h4 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.lane-rename, .lane-delete { font-size: 12px; padding: 5px 6px; }
-.lane-order { width: 100%; font-size: 12px; margin-bottom: 8px; }
+.lane-menu { position: relative; }
+.lane-menu-trigger { width: 28px; height: 28px; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; }
+.lane-menu-panel { position: absolute; z-index: 5; top: 32px; right: 0; width: 180px; padding: 5px; background: light-dark(#fff, #363842); border: 1px solid light-dark(#d0d1d8, #555762); border-radius: 10px; box-shadow: 0 4px 14px #0003; }
+.lane-menu-panel button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 6px 8px; font-size: 13px; }
+.lane-menu-panel button:hover:not(:disabled) { background: light-dark(#e9e9ee, #50525e); }
+.lane-menu-panel button[aria-pressed="true"]::after { content: "✓"; float: right; }
+.lane-menu-label { display: block; padding: 8px 8px 3px; font-size: 11px; font-weight: 600; opacity: .7; }
+.lane-menu-help { display: block; padding: 0 8px 4px; font-size: 11px; opacity: .7; }
 .lane-rename-form { width: 100%; margin-bottom: 8px; }
 .lane-rename-form input { width: 100%; }
 .lane-delete-form { width: 100%; margin-bottom: 8px; }

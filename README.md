@@ -88,8 +88,8 @@ build output.
 
 The incomplete Tauri prototype in `desktop/` is separate from the native Mac app. It currently
 supports creating projects, board lanes and work items (including directly in a lane), displaying
-and moving work items in lanes, renaming and reordering lanes, renaming work items, deleting lanes
-with task reassignment, and refreshing external changes.
+and moving work items in lanes, renaming and reordering lanes, changing what a lane counts as,
+renaming work items, deleting lanes with task reassignment, and refreshing external changes.
 It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
 the latest board changes still need testing there. Windows has not been tested.
 Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases

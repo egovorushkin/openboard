@@ -14,6 +14,17 @@ let seenVersion = null;
 let editing = false;
 let busy = false;
 let drag = null;
+let openMenu = null;
+const disabledBeforeEditing = new WeakMap();
+
+function closeMenu(restoreFocus = false) {
+  if (!openMenu) return;
+  const { trigger, panel } = openMenu;
+  panel.hidden = true;
+  trigger.setAttribute("aria-expanded", "false");
+  openMenu = null;
+  if (restoreFocus) trigger.focus();
+}
 
 function finishDrag() {
   const previous = drag;
@@ -29,8 +40,17 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape" && drag) {
     event.preventDefault();
     finishDrag();
+  } else if (event.key === "Escape" && openMenu) {
+    event.preventDefault();
+    closeMenu(true);
   }
 });
+
+for (const name of ["pointerdown", "focusin"]) {
+  document.addEventListener(name, event => {
+    if (openMenu && !openMenu.container.contains(event.target)) closeMenu();
+  });
+}
 
 function showError(message) {
   error.textContent = String(message);
@@ -40,7 +60,13 @@ function showError(message) {
 function setEditing(value) {
   editing = value;
   for (const element of document.querySelectorAll("nav button, #project-form input, #project-form button, #task-form input, #task-form button, #tasks button, #tasks select")) {
-    element.disabled = value;
+    if (value) {
+      disabledBeforeEditing.set(element, element.disabled);
+      element.disabled = true;
+    } else if (disabledBeforeEditing.has(element)) {
+      element.disabled = disabledBeforeEditing.get(element);
+      disabledBeforeEditing.delete(element);
+    }
   }
 }
 
@@ -79,64 +105,86 @@ async function refresh() {
     const title = document.createElement("h4");
     const laneTasks = allTasks.filter(task => task.lane_id === lane.id);
     title.textContent = `${lane.name}  ${laneTasks.length}`;
-    const rename = document.createElement("button");
-    rename.type = "button";
-    rename.className = "lane-rename";
-    rename.dataset.laneId = lane.id;
-    rename.textContent = "Rename";
-    rename.setAttribute("aria-label", `Rename ${lane.name} lane`);
-    const buttons = [rename];
+    const menu = document.createElement("div");
+    menu.className = "lane-menu";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "lane-menu-trigger";
+    trigger.dataset.laneId = lane.id;
+    trigger.textContent = "⋯";
+    trigger.setAttribute("aria-label", `Options for ${lane.name} lane`);
+    trigger.setAttribute("aria-expanded", "false");
+    const panel = document.createElement("div");
+    panel.className = "lane-menu-panel";
+    panel.hidden = true;
+    trigger.addEventListener("click", () => {
+      if (busy || editing || drag) return;
+      if (openMenu?.trigger === trigger) {
+        closeMenu();
+      } else {
+        closeMenu();
+        panel.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        openMenu = { container: menu, trigger, panel };
+      }
+    });
+    menu.append(trigger, panel);
+    const addAction = (text, action, disabled = false) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.disabled = disabled;
+      button.addEventListener("click", () => {
+        if (button.disabled || busy || editing || drag) return;
+        closeMenu();
+        action();
+      });
+      panel.append(button);
+      return button;
+    };
+    const restoreFocus = () => {
+      [...document.querySelectorAll("#tasks .lane-menu-trigger")]
+        .find(element => element.dataset.laneId === lane.id)?.focus();
+    };
+    addAction("Rename…", () => renameLane(header, title, menu, lane));
     if (lane.status !== "backlog") {
       const index = boardLanes.findIndex(item => item.id === lane.id);
       const target = boardLanes[index - 1] || boardLanes[index + 1] ||
         allLanes.find(item => item.status === "backlog");
-      if (target) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "lane-delete";
-        remove.dataset.laneId = lane.id;
-        remove.textContent = "Delete";
-        remove.setAttribute("aria-label", `Delete ${lane.name} lane`);
-        remove.addEventListener("click", () => deleteLane(column, header, title, buttons, lane, target));
-        buttons.push(remove);
-      }
-      if (boardLanes.length > 1) {
-        const order = document.createElement("select");
-        order.className = "lane-order";
-        order.dataset.laneId = lane.id;
-        order.setAttribute("aria-label", `Move ${lane.name} lane`);
-        for (const [value, text, disabled] of [
-          ["", "Move lane", false],
-          ["left", "Move left", index === 0],
-          ["right", "Move right", index === boardLanes.length - 1]
-        ]) {
-          const option = document.createElement("option");
-          option.value = value;
-          option.textContent = text;
-          option.disabled = disabled;
-          order.append(option);
-        }
-        order.value = "";
-        order.addEventListener("change", () => {
-          const direction = order.value;
-          order.value = "";
-          const offset = direction === "left" ? -1 : direction === "right" ? 1 : 0;
-          if (!offset || index + offset < 0 || index + offset >= boardLanes.length || busy || editing || drag) return;
+      const label = document.createElement("span");
+      label.className = "lane-menu-label";
+      label.textContent = "Counts As";
+      panel.append(label);
+      const explanation = document.createElement("span");
+      explanation.className = "lane-menu-help";
+      explanation.textContent = "Changes the status of every work item in this lane.";
+      panel.append(explanation);
+      for (const [status, name] of [["todo", "To Do"], ["doing", "In Progress"], ["done", "Done"]]) {
+        const button = addAction(name, () => {
           run(async () => {
-            const restoreFocus = document.activeElement === order;
-            await invoke("move_lane", { laneId: lane.id, index: index + offset });
-            await refresh();
-            if (restoreFocus) {
-              [...document.querySelectorAll("#tasks .lane-order")]
-                .find(element => element.dataset.laneId === lane.id)?.focus();
+            try {
+              await invoke("set_lane_status", { laneId: lane.id, status });
+              await refresh();
+            } finally {
+              restoreFocus();
             }
           });
         });
-        buttons.push(order);
+        button.setAttribute("aria-pressed", String(lane.status === status));
       }
+      for (const [text, offset] of [["Move left", -1], ["Move right", 1]]) {
+        addAction(text, () => run(async () => {
+          try {
+            await invoke("move_lane", { laneId: lane.id, index: index + offset });
+            await refresh();
+          } finally {
+            restoreFocus();
+          }
+        }), index + offset < 0 || index + offset >= boardLanes.length);
+      }
+      if (target) addAction("Delete lane…", () => deleteLane(column, header, title, menu, lane, target));
     }
-    rename.addEventListener("click", () => renameLane(header, title, buttons, lane));
-    header.append(title, ...buttons);
+    header.append(title, menu);
     column.append(header);
     for (const task of laneTasks) {
       const row = document.createElement("article");
@@ -260,10 +308,9 @@ async function refresh() {
   tasks.append(creation);
 }
 
-function renameLane(header, title, buttons, lane) {
+function renameLane(header, title, menu, lane) {
   if (busy || editing || drag) return;
   setEditing(true);
-  const rename = buttons[0];
   const form = document.createElement("form");
   form.className = "lane-rename-form";
   const input = document.createElement("input");
@@ -276,12 +323,10 @@ function renameLane(header, title, buttons, lane) {
   cancel.type = "button";
   cancel.textContent = "Cancel";
   const close = async () => {
+    header.replaceChildren(title, menu);
     setEditing(false);
-    for (const button of buttons) button.disabled = false;
-    header.replaceChildren(title, ...buttons);
-    rename.focus();
     await refresh();
-    [...document.querySelectorAll("#tasks .lane-rename")]
+    [...document.querySelectorAll("#tasks .lane-menu-trigger")]
       .find(button => button.dataset.laneId === lane.id)?.focus();
   };
   cancel.addEventListener("click", () => run(close));
@@ -309,7 +354,7 @@ function renameLane(header, title, buttons, lane) {
   input.focus();
 }
 
-function deleteLane(column, header, title, buttons, lane, target) {
+function deleteLane(column, header, title, menu, lane, target) {
   if (busy || editing || drag) return;
   setEditing(true);
   const form = document.createElement("form");
@@ -322,12 +367,10 @@ function deleteLane(column, header, title, buttons, lane, target) {
   cancel.type = "button";
   cancel.textContent = "Cancel";
   const close = async () => {
+    header.replaceChildren(title, menu);
     setEditing(false);
-    for (const button of buttons) button.disabled = false;
-    header.replaceChildren(title, ...buttons);
-    buttons[1].focus();
     await refresh();
-    [...document.querySelectorAll("#tasks .lane-delete")]
+    [...document.querySelectorAll("#tasks .lane-menu-trigger")]
       .find(button => button.dataset.laneId === lane.id)?.focus();
   };
   cancel.addEventListener("click", () => run(close));
@@ -350,7 +393,7 @@ function deleteLane(column, header, title, buttons, lane, target) {
       setEditing(false);
       column.remove();
       await refresh();
-      [...document.querySelectorAll("#tasks .lane-rename")]
+      [...document.querySelectorAll("#tasks .lane-menu-trigger")]
         .find(button => button.dataset.laneId === target.id)?.focus();
     });
   });
@@ -519,7 +562,7 @@ run(async () => {
   await refresh();
 });
 setInterval(() => {
-  if (editing || drag || ["INPUT", "SELECT"].includes(document.activeElement?.tagName)) return;
+  if (editing || drag || openMenu || ["INPUT", "SELECT"].includes(document.activeElement?.tagName)) return;
   run(async () => {
     const version = await invoke("data_version");
     if (version !== seenVersion) {

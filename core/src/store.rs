@@ -267,23 +267,25 @@ impl ProjectStore {
 
     pub fn rename_lane(&self, id: String, name: String) -> Result<Lane, CoreError> {
         let name = required_text(&name, "Lane name")?;
-        let connection = self.connection();
-        let lane = Lane { name, ..db::lane(&connection, &id)? };
-        db::upsert_lane(&connection, &lane)?;
+        let mut connection = self.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let lane = Lane { name, ..db::lane(&transaction, &id)? };
+        db::upsert_lane(&transaction, &lane)?;
+        transaction.commit()?;
         Ok(lane)
     }
 
     /// Changes what a lane means (To Do, In Progress, Done) and updates every task in it.
     pub fn set_lane_status(&self, id: String, status: TaskStatus) -> Result<Lane, CoreError> {
         let mut connection = self.connection();
-        let lane = db::lane(&connection, &id)?;
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let lane = db::lane(&transaction, &id)?;
         if lane.status == TaskStatus::Backlog || status == TaskStatus::Backlog {
             return Err(CoreError::invalid(
                 "The backlog stays the backlog. Other lanes can be To Do, In Progress, or Done.",
             ));
         }
         let lane = Lane { status, ..lane };
-        let transaction = connection.transaction()?;
         db::upsert_lane(&transaction, &lane)?;
         for task_id in db::task_ids_in_lane(&transaction, &lane.id)? {
             let task = db::task(&transaction, &task_id)?.with_status(status);
@@ -971,11 +973,83 @@ mod tests {
         let project = store.create_project("Website".into()).unwrap();
         let review = store.create_lane(project.id.clone(), "Review".into(), TaskStatus::Doing).unwrap();
         let task = store.create_task(review.id.clone(), "A".into(), true).unwrap();
+        let archived = store.create_task(review.id.clone(), "Archived".into(), true).unwrap();
+        store.archive_task(archived.id).unwrap();
         assert_eq!(task.status, TaskStatus::Doing);
-        store.set_lane_status(review.id, TaskStatus::Done).unwrap();
-        let updated = store.tasks(project.id).unwrap().remove(0);
+        store.set_lane_status(review.id.clone(), TaskStatus::Done).unwrap();
+        let updated = store.tasks(project.id.clone()).unwrap().remove(0);
         assert_eq!(updated.status, TaskStatus::Done);
         assert!(updated.completed_at.is_some());
+        assert_eq!(store.archived_tasks(project.id.clone()).unwrap()[0].status, TaskStatus::Done);
+        store.set_lane_status(review.id, TaskStatus::Todo).unwrap();
+        let updated = store.tasks(project.id.clone()).unwrap().remove(0);
+        assert_eq!(updated.status, TaskStatus::Todo);
+        assert!(updated.completed_at.is_none());
+        assert_eq!(store.archived_tasks(project.id).unwrap()[0].status, TaskStatus::Todo);
+    }
+
+    #[test]
+    fn changing_lane_status_preserves_a_concurrent_rename() {
+        let dir = std::env::temp_dir().join(format!("openboard-lane-status-test-{}", db::new_id()));
+        let path = dir.join("store.sqlite").to_string_lossy().into_owned();
+        let writer = ProjectStore::open(path.clone()).unwrap();
+        let changer = ProjectStore::open(path).unwrap();
+        let project = writer.create_project("Website".into()).unwrap();
+        let lane = lane(&writer, &project, TaskStatus::Doing);
+        let mut connection = writer.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+        db::upsert_lane(&transaction, &Lane { name: "Review".into(), ..lane.clone() }).unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (finished_tx, finished_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            finished_tx.send(changer.set_lane_status(lane.id, TaskStatus::Done)).unwrap();
+        });
+        started_rx.recv().unwrap();
+        assert!(matches!(
+            finished_rx.recv_timeout(std::time::Duration::from_millis(250)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
+        transaction.commit().unwrap();
+        drop(connection);
+        let changed = finished_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap();
+        thread.join().unwrap();
+        assert_eq!(changed.name, "Review");
+        assert_eq!(changed.status, TaskStatus::Done);
+        drop(writer);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn renaming_a_lane_preserves_a_concurrent_status_change() {
+        let dir = std::env::temp_dir().join(format!("openboard-lane-rename-test-{}", db::new_id()));
+        let path = dir.join("store.sqlite").to_string_lossy().into_owned();
+        let writer = ProjectStore::open(path.clone()).unwrap();
+        let renamer = ProjectStore::open(path).unwrap();
+        let project = writer.create_project("Website".into()).unwrap();
+        let lane = lane(&writer, &project, TaskStatus::Doing);
+        let mut connection = writer.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+        db::upsert_lane(&transaction, &Lane { status: TaskStatus::Done, ..lane.clone() }).unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (finished_tx, finished_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            finished_tx.send(renamer.rename_lane(lane.id, "Review".into())).unwrap();
+        });
+        started_rx.recv().unwrap();
+        assert!(matches!(
+            finished_rx.recv_timeout(std::time::Duration::from_millis(250)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
+        transaction.commit().unwrap();
+        drop(connection);
+        let renamed = finished_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap();
+        thread.join().unwrap();
+        assert_eq!(renamed.name, "Review");
+        assert_eq!(renamed.status, TaskStatus::Done);
+        drop(writer);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
