@@ -89,8 +89,9 @@ build output.
 The incomplete Tauri prototype in `desktop/` is separate from the native Mac app. It currently
 supports creating projects, board lanes and work items (including directly in a lane), displaying
 and moving work items in lanes, editing work-item title, plain-text Markdown notes, type, priority
-and due date, renaming and reordering lanes, changing what a lane counts as, deleting lanes with
-task reassignment, and refreshing external changes. Notes do not yet have the Mac's live preview.
+and due date, viewing task history, archiving and restoring work items, renaming and reordering
+lanes, changing what a lane counts as, deleting lanes with task reassignment, and refreshing
+external changes. Notes do not yet have the Mac's live preview.
 It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
 the latest board changes still need testing there. Windows has not been tested.
 Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases

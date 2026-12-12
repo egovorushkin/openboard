@@ -19,15 +19,29 @@ const detailsPriority = document.querySelector("#details-priority");
 const detailsDue = document.querySelector("#details-due");
 const detailsCancel = document.querySelector("#details-cancel");
 const detailsSave = document.querySelector("#details-save");
+const detailsArchive = document.querySelector("#details-archive");
+const detailsHistory = document.querySelector("#details-history");
+const historyContent = document.querySelector("#history-content");
+const archiveOpen = document.querySelector("#archive-open");
+const archiveDialog = document.querySelector("#archive-dialog");
+const archiveHeading = document.querySelector("#archive-heading");
+const archiveError = document.querySelector("#archive-error");
+const archiveList = document.querySelector("#archive-list");
+const archiveRefresh = document.querySelector("#archive-refresh");
+const archiveClose = document.querySelector("#archive-close");
+const detailsControls = [detailsTitle, detailsNotes, detailsKind, detailsPriority, detailsDue, detailsSave, detailsCancel, detailsArchive];
 const LAST_POSITION = 0xffffffff;
 let selectedProject = null;
+let currentProject = null;
 let seenVersion = null;
 let editing = false;
 let busy = false;
 let drag = null;
 let openMenu = null;
 let detailsTask = null;
+let archiveProject = null;
 const disabledBeforeEditing = new WeakMap();
+const historyRequests = new WeakMap();
 
 function closeMenu(restoreFocus = false) {
   if (!openMenu) return;
@@ -58,6 +72,9 @@ document.addEventListener("keydown", event => {
   } else if (event.key === "Escape" && detailsTask) {
     event.preventDefault();
     if (!busy) run(closeTaskDetails);
+  } else if (event.key === "Escape" && archiveProject) {
+    event.preventDefault();
+    if (!busy) run(closeArchive);
   }
 });
 
@@ -74,7 +91,7 @@ function showError(message) {
 
 function setEditing(value) {
   editing = value;
-  for (const element of document.querySelectorAll("nav button, #project-form input, #project-form button, #task-form input, #task-form button, #tasks button, #tasks select")) {
+  for (const element of document.querySelectorAll("nav button, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #tasks button, #tasks select")) {
     if (value) {
       disabledBeforeEditing.set(element, element.disabled);
       element.disabled = true;
@@ -102,6 +119,7 @@ async function refresh() {
     projects.append(button);
   }
   const project = allProjects.find(item => item.id === selectedProject);
+  currentProject = project || null;
   heading.textContent = project ? project.name : "Select a project";
   work.hidden = !project;
   tasks.replaceChildren();
@@ -344,6 +362,9 @@ function openTaskDetails(project, task) {
   detailsPriority.value = task.priority;
   detailsDue.value = task.due_date || "";
   detailsError.hidden = true;
+  detailsHistory.open = false;
+  historyRequests.delete(historyContent);
+  historyContent.replaceChildren();
   details.showModal();
   setEditing(true);
   detailsTitle.focus();
@@ -369,8 +390,7 @@ detailsForm.addEventListener("submit", event => {
   if (!detailsTask) return;
   run(async () => {
     detailsError.hidden = true;
-    const controls = [detailsTitle, detailsNotes, detailsKind, detailsPriority, detailsDue, detailsSave, detailsCancel];
-    controls.forEach(control => { control.disabled = true; });
+    detailsControls.forEach(control => { control.disabled = true; });
     try {
       await invoke("save_task_details", {
         original: detailsTask,
@@ -385,11 +405,170 @@ detailsForm.addEventListener("submit", event => {
       detailsError.hidden = false;
       return;
     } finally {
-      controls.forEach(control => { control.disabled = false; });
+      detailsControls.forEach(control => { control.disabled = false; });
     }
     await closeTaskDetails();
   });
 });
+
+detailsHistory.addEventListener("toggle", () => {
+  if (detailsHistory.open && detailsTask) loadHistory(detailsTask.id, historyContent);
+});
+
+async function loadHistory(taskId, container) {
+  const request = {};
+  historyRequests.set(container, request);
+  container.removeAttribute("role");
+  container.textContent = "Loading history…";
+  try {
+    const changes = await invoke("task_history", { taskId });
+    if (historyRequests.get(container) !== request) return;
+    if (!changes.length) {
+      container.textContent = "No history yet.";
+      return;
+    }
+    const list = document.createElement("ol");
+    list.className = "history-list";
+    for (const change of changes) {
+      const item = document.createElement("li");
+      const field = document.createElement("strong");
+      field.textContent = change.field;
+      const time = document.createElement("time");
+      time.textContent = new Date(change.at).toLocaleString();
+      item.append(field, time);
+      if (change.old_value || change.new_value) {
+        const values = document.createElement("div");
+        values.className = "history-values";
+        values.textContent = `${change.old_value || "None"} → ${change.new_value || "None"}`;
+        item.append(values);
+      }
+      list.append(item);
+    }
+    container.replaceChildren(list);
+  } catch (reason) {
+    if (historyRequests.get(container) !== request) return;
+    container.textContent = `Could not load history: ${reason}`;
+    container.setAttribute("role", "alert");
+  }
+}
+
+detailsArchive.addEventListener("click", () => {
+  if (!detailsTask || busy) return;
+  if (detailsTitle.value !== detailsTask.title || detailsNotes.value !== detailsTask.notes ||
+      detailsKind.value !== detailsTask.kind || detailsPriority.value !== detailsTask.priority ||
+      (detailsDue.value || null) !== detailsTask.due_date) {
+    detailsError.textContent = "Save or cancel your changes before archiving.";
+    detailsError.hidden = false;
+    return;
+  }
+  run(async () => {
+    detailsError.hidden = true;
+    detailsControls.forEach(control => { control.disabled = true; });
+    try {
+      await invoke("archive_task", { taskId: detailsTask.id });
+    } catch (reason) {
+      detailsError.textContent = String(reason);
+      detailsError.hidden = false;
+      return;
+    } finally {
+      detailsControls.forEach(control => { control.disabled = false; });
+    }
+    await closeTaskDetails();
+  });
+});
+
+function renderArchive(project, archived) {
+  archiveList.replaceChildren();
+  if (!archived.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "No archived work items.";
+    archiveList.append(empty);
+    return;
+  }
+  for (const task of archived) {
+    const item = document.createElement("div");
+    item.className = "archive-item";
+    const row = document.createElement("div");
+    row.className = "archive-item-heading";
+    const name = document.createElement("strong");
+    name.textContent = `${project.key}-${task.number}  ${task.title}`;
+    const restore = document.createElement("button");
+    restore.type = "button";
+    restore.textContent = "Restore";
+    restore.setAttribute("aria-label", `Restore ${project.key}-${task.number}`);
+    restore.addEventListener("click", () => run(async () => {
+      archiveError.hidden = true;
+      archiveRefresh.disabled = archiveClose.disabled = archiveList.inert = true;
+      let restored = false;
+      try {
+        await invoke("restore_task", { taskId: task.id });
+        restored = true;
+        const updated = await invoke("archived_tasks", { projectId: project.id });
+        renderArchive(project, updated);
+      } catch (reason) {
+        archiveError.textContent = restored ? `Restored, but could not refresh the archive: ${reason}` : String(reason);
+        archiveError.hidden = false;
+      } finally {
+        archiveRefresh.disabled = archiveClose.disabled = archiveList.inert = false;
+      }
+      if (restored) archiveClose.focus();
+    }));
+    row.append(name, restore);
+    const history = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "History";
+    const content = document.createElement("div");
+    history.addEventListener("toggle", () => {
+      if (history.open) loadHistory(task.id, content);
+    });
+    history.append(summary, content);
+    item.append(row, history);
+    archiveList.append(item);
+  }
+}
+
+archiveOpen.addEventListener("click", () => {
+  if (busy || editing || drag || !currentProject) return;
+  closeMenu();
+  run(async () => {
+    const project = currentProject;
+    const archived = await invoke("archived_tasks", { projectId: project.id });
+    renderArchive(project, archived);
+    archiveProject = project;
+    archiveHeading.textContent = `Archived in ${project.name}`;
+    archiveError.hidden = true;
+    archiveDialog.showModal();
+    setEditing(true);
+    archiveClose.focus();
+  });
+});
+
+async function closeArchive() {
+  archiveProject = null;
+  archiveDialog.close();
+  setEditing(false);
+  await refresh();
+  archiveOpen.focus();
+}
+
+archiveClose.addEventListener("click", () => run(closeArchive));
+archiveDialog.addEventListener("cancel", event => {
+  event.preventDefault();
+  if (!busy) run(closeArchive);
+});
+archiveRefresh.addEventListener("click", () => run(async () => {
+  archiveError.hidden = true;
+  archiveRefresh.disabled = archiveClose.disabled = archiveList.inert = true;
+  try {
+    const archived = await invoke("archived_tasks", { projectId: archiveProject.id });
+    renderArchive(archiveProject, archived);
+  } catch (reason) {
+    archiveError.textContent = String(reason);
+    archiveError.hidden = false;
+  } finally {
+    archiveRefresh.disabled = archiveClose.disabled = archiveList.inert = false;
+  }
+}));
 
 function renameLane(header, title, menu, lane) {
   if (busy || editing || drag) return;

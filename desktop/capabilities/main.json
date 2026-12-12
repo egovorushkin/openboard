@@ -4,6 +4,10 @@
   "permissions": [
     "allow-projects",
     "allow-tasks",
+    "allow-archived-tasks",
+    "allow-task-history",
+    "allow-archive-task",
+    "allow-restore-task",
     "allow-lanes",
     "allow-data-version",
     "allow-create-project",

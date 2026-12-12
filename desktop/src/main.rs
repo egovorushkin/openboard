@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use openboard_core::{Lane, Priority, Project, ProjectStore, TaskItem, TaskKind, TaskStatus};
+use openboard_core::{
+    Lane, Priority, Project, ProjectStore, TaskChange, TaskItem, TaskKind, TaskStatus,
+};
 use tauri::State;
 
 type Store = Result<Arc<ProjectStore>, String>;
@@ -32,6 +34,34 @@ fn projects(state: State<'_, Store>) -> Result<Vec<Project>, String> {
 fn tasks(state: State<'_, Store>, project_id: String) -> Result<Vec<TaskItem>, String> {
     store(&state)?
         .tasks(project_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn archived_tasks(state: State<'_, Store>, project_id: String) -> Result<Vec<TaskItem>, String> {
+    store(&state)?
+        .archived_tasks(project_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn task_history(state: State<'_, Store>, task_id: String) -> Result<Vec<TaskChange>, String> {
+    store(&state)?
+        .task_history(task_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn archive_task(state: State<'_, Store>, task_id: String) -> Result<TaskItem, String> {
+    store(&state)?
+        .archive_task(task_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn restore_task(state: State<'_, Store>, task_id: String) -> Result<TaskItem, String> {
+    store(&state)?
+        .restore_task(task_id)
         .map_err(|error| error.to_string())
 }
 
@@ -191,6 +221,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             projects,
             tasks,
+            archived_tasks,
+            task_history,
+            archive_task,
+            restore_task,
             lanes,
             data_version,
             create_project,

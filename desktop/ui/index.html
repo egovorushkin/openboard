@@ -27,6 +27,7 @@
     <section id="work" hidden>
       <div class="board-header">
         <h3>Board</h3>
+        <button id="archive-open" type="button">Archived work items</button>
         <form id="task-form">
           <label for="task-title">New work item</label>
           <input id="task-title" required>
@@ -64,11 +65,25 @@
       </select>
       <label for="details-due">Due date</label>
       <input id="details-due" type="date">
+      <details id="details-history">
+        <summary>History</summary>
+        <div id="history-content"></div>
+      </details>
       <div class="details-actions">
+        <button id="details-archive" type="button">Archive</button>
         <button id="details-cancel" type="button">Cancel</button>
         <button id="details-save" type="submit">Save</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="archive-dialog" aria-labelledby="archive-heading">
+    <header class="details-header"><h2 id="archive-heading">Archived work items</h2></header>
+    <p id="archive-error" role="alert" hidden></p>
+    <div id="archive-list"></div>
+    <div class="details-actions">
+      <button id="archive-refresh" type="button">Refresh</button>
+      <button id="archive-close" type="button">Close</button>
+    </div>
   </dialog>
 </body>
 </html>

@@ -3,6 +3,10 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "projects",
             "tasks",
+            "archived_tasks",
+            "task_history",
+            "archive_task",
+            "restore_task",
             "lanes",
             "data_version",
             "create_project",

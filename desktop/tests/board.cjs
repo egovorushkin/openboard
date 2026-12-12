@@ -8,6 +8,7 @@ class Element {
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   contains(element) { return this === element || this.children.some(child => child.contains(element)); }
   cloneNode() { return new Element(); }
@@ -24,7 +25,9 @@ class Element {
 const elements = Object.fromEntries(
   ["#projects", "#tasks", "#heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
-    "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-cancel", "#details-save"]
+    "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-cancel", "#details-save",
+    "#details-archive", "#details-history", "#history-content", "#archive-open", "#archive-dialog",
+    "#archive-heading", "#archive-error", "#archive-list", "#archive-refresh", "#archive-close"]
     .map(id => [id, new Element()])
 );
 const project = { id: "p", name: "Project", key: "P" };
@@ -41,6 +44,10 @@ let deleteLaneError = false;
 let reorderError = false;
 let statusError = false;
 let detailsError = false;
+let historyError = false;
+let archiveError = false;
+let archiveListError = false;
+let restoreError = false;
 let detailsWait;
 let lastDetails;
 let lastStatus;
@@ -58,7 +65,27 @@ const context = vm.createContext({
   window: { __TAURI__: { core: { invoke: async (command, args) => {
     if (command === "projects") return [project];
     if (command === "lanes") return lanes;
-    if (command === "tasks") return tasks;
+    if (command === "tasks") return tasks.filter(task => !task.archived_at);
+    if (command === "archived_tasks") {
+      if (archiveListError) throw new Error("Cannot load archive");
+      return tasks.filter(task => task.archived_at);
+    }
+    if (command === "task_history") {
+      if (historyError) throw new Error("Cannot load history");
+      return [{ field: "title", at: 0, old_value: "<unsafe>", new_value: "Changed" }];
+    }
+    if (command === "archive_task") {
+      if (archiveError) throw new Error("Cannot archive");
+      const task = tasks.find(item => item.id === args.taskId);
+      task.archived_at = 1;
+      return task;
+    }
+    if (command === "restore_task") {
+      if (restoreError) throw new Error("Cannot restore");
+      const task = tasks.find(item => item.id === args.taskId);
+      task.archived_at = null;
+      return task;
+    }
     if (command === "data_version") { versionCalls++; return 1; }
     if (command === "create_lane") {
       lastLane = args;
@@ -431,4 +458,67 @@ const context = vm.createContext({
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#task-details"].open, false);
   assert.equal(tasks[0].title, "Changed");
+
+  const savedAgain = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
+  savedAgain.children[2].children[1].listeners.click();
+  elements["#details-history"].open = true;
+  historyError = true;
+  elements["#details-history"].listeners.toggle();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#history-content"].textContent, /Cannot load history/);
+  historyError = false;
+  elements["#details-history"].listeners.toggle();
+  await new Promise(resolve => setImmediate(resolve));
+  const change = elements["#history-content"].children[0].children[0];
+  assert.equal(change.children[0].textContent, "title");
+  assert.equal(change.children[2].textContent, "<unsafe> → Changed");
+  elements["#details-notes"].value = "Unsaved";
+  elements["#details-archive"].listeners.click();
+  assert.match(elements["#details-error"].textContent, /Save or cancel/);
+  assert.equal(tasks[0].archived_at, undefined);
+  elements["#details-notes"].value = tasks[0].notes;
+  archiveError = true;
+  elements["#details-archive"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#task-details"].open, true);
+  assert.match(elements["#details-error"].textContent, /Cannot archive/);
+  archiveError = false;
+  elements["#details-archive"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#task-details"].open, false);
+  assert.equal(tasks[0].archived_at, 1);
+  assert.equal(elements["#tasks"].children.flatMap(lane => lane.children).some(item => item.dataset.taskId === "1"), false);
+  archiveListError = true;
+  elements["#archive-open"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#error"].textContent, /Cannot load archive/);
+  assert.notEqual(elements["#archive-dialog"].open, true);
+  archiveListError = false;
+  elements["#archive-open"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#archive-dialog"].open, true);
+  const archivePoll = versionCalls;
+  poll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(versionCalls, archivePoll);
+  const archivedItem = elements["#archive-list"].children[0];
+  assert.equal(archivedItem.children[0].children[0].textContent, "P-1  Changed");
+  archivedItem.children[1].open = true;
+  archivedItem.children[1].listeners.toggle();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(archivedItem.children[1].children[1].children[0].children[0].children[0].textContent, "title");
+  restoreError = true;
+  archivedItem.children[0].children[1].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#archive-error"].textContent, /Cannot restore/);
+  assert.equal(tasks[0].archived_at, 1);
+  restoreError = false;
+  archivedItem.children[0].children[1].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(tasks[0].archived_at, null);
+  assert.equal(elements["#archive-list"].children[0].textContent, "No archived work items.");
+  documentListeners.keydown({ key: "Escape", preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#archive-dialog"].open, false);
+  assert.equal(elements["#tasks"].children.flatMap(lane => lane.children).some(item => item.dataset.taskId === "1"), true);
 })().catch(error => { console.error(error); process.exitCode = 1; });
