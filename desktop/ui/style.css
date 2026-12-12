@@ -3,6 +3,7 @@
 body { display: flex; margin: 0; min-height: 100vh; background: light-dark(#d5d9ea, #272c3e); }
 aside { width: 220px; flex: none; padding: 22px 12px; }
 h1 { margin: 0 8px 26px; font-size: 19px; }
+#search-open { width: 100%; margin-bottom: 20px; text-align: left; }
 .subtitle { margin: 0 8px 8px; font-weight: 600; opacity: .7; }
 nav { display: grid; gap: 4px; }
 nav button { width: 100%; text-align: left; background: transparent; border-color: transparent; }
@@ -55,6 +56,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .task form { display: grid; }
 dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px; color: inherit; background: light-dark(#f5f5f8, #202128); border: 1px solid light-dark(#d0d1d8, #555762); border-radius: 12px; box-shadow: 0 12px 40px #0005; }
 dialog::backdrop { background: #0008; }
+#search-query { width: 100%; margin-top: 6px; }
+#search-status { margin: 12px 0; opacity: .8; }
+#search-status[role="alert"] { color: light-dark(#a00000, #ffaaaa); opacity: 1; }
+#search-results { display: grid; gap: 6px; }
+.search-result { display: grid; gap: 3px; width: 100%; text-align: left; overflow-wrap: anywhere; }
+.search-result span { font-size: 12px; opacity: .7; }
 #details-form { display: grid; gap: 8px; }
 .details-header h2 { margin: 0 0 8px; font-size: 16px; }
 #details-form label { margin-top: 4px; font-weight: 600; }

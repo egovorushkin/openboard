@@ -3,6 +3,7 @@
   "windows": ["main"],
   "permissions": [
     "allow-projects",
+    "allow-search",
     "allow-tasks",
     "allow-archived-tasks",
     "allow-task-history",

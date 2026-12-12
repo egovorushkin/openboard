@@ -8,6 +8,12 @@ const work = document.querySelector("#work");
 const error = document.querySelector("#error");
 const projectForm = document.querySelector("#project-form");
 const taskForm = document.querySelector("#task-form");
+const searchOpen = document.querySelector("#search-open");
+const searchDialog = document.querySelector("#search-dialog");
+const searchQuery = document.querySelector("#search-query");
+const searchStatus = document.querySelector("#search-status");
+const searchResults = document.querySelector("#search-results");
+const searchClose = document.querySelector("#search-close");
 const details = document.querySelector("#task-details");
 const detailsForm = document.querySelector("#details-form");
 const detailsHeading = document.querySelector("#details-heading");
@@ -40,6 +46,8 @@ let drag = null;
 let openMenu = null;
 let detailsTask = null;
 let archiveProject = null;
+let searchRequest = 0;
+let searchTimer = null;
 const disabledBeforeEditing = new WeakMap();
 const historyRequests = new WeakMap();
 
@@ -63,7 +71,14 @@ function finishDrag() {
 }
 
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && drag) {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+      event.key.toLowerCase() === "k" && !busy && !editing && !drag) {
+    event.preventDefault();
+    openSearch();
+  } else if (event.key === "Escape" && searchDialog.open) {
+    event.preventDefault();
+    if (!busy) closeSearch();
+  } else if (event.key === "Escape" && drag) {
     event.preventDefault();
     finishDrag();
   } else if (event.key === "Escape" && openMenu) {
@@ -91,7 +106,7 @@ function showError(message) {
 
 function setEditing(value) {
   editing = value;
-  for (const element of document.querySelectorAll("nav button, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #tasks button, #tasks select")) {
+  for (const element of document.querySelectorAll("nav button, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #tasks button, #tasks select")) {
     if (value) {
       disabledBeforeEditing.set(element, element.disabled);
       element.disabled = true;
@@ -353,6 +368,10 @@ async function refresh() {
 
 function openTaskDetails(project, task) {
   if (busy || editing || drag) return;
+  showTaskDetails(project, task);
+}
+
+function showTaskDetails(project, task) {
   closeMenu();
   detailsTask = task;
   detailsHeading.textContent = `${project.key}-${task.number}`;
@@ -368,6 +387,114 @@ function openTaskDetails(project, task) {
   details.showModal();
   setEditing(true);
   detailsTitle.focus();
+}
+
+function openSearch() {
+  if (busy || editing || drag) return;
+  closeMenu();
+  searchQuery.value = "";
+  searchResults.replaceChildren();
+  searchStatus.removeAttribute("role");
+  searchStatus.setAttribute("role", "status");
+  searchStatus.textContent = "Enter a search term.";
+  searchDialog.showModal();
+  setEditing(true);
+  searchQuery.focus();
+}
+
+function closeSearch(restoreFocus = true) {
+  clearTimeout(searchTimer);
+  searchRequest++;
+  searchDialog.close();
+  setEditing(false);
+  if (restoreFocus) searchOpen.focus();
+}
+
+searchOpen.addEventListener("click", openSearch);
+searchClose.addEventListener("click", () => { if (!busy) closeSearch(); });
+searchDialog.addEventListener("cancel", event => {
+  event.preventDefault();
+  if (!busy) closeSearch();
+});
+searchQuery.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  const request = ++searchRequest;
+  const query = searchQuery.value.trim();
+  searchResults.replaceChildren();
+  searchStatus.setAttribute("role", "status");
+  searchStatus.textContent = query ? "Searching…" : "Enter a search term.";
+  if (!query) return;
+  searchTimer = setTimeout(async () => {
+    try {
+      const [matchedProjects, matchedTasks, allProjects] = await invoke("search", { query });
+      if (request !== searchRequest || !searchDialog.open) return;
+      const byId = new Map(allProjects.map(project => [project.id, project]));
+      let missingProject = false;
+      for (const project of matchedProjects) addSearchResult(project, null);
+      for (const task of matchedTasks) {
+        const project = byId.get(task.project_id);
+        if (project) addSearchResult(project, task);
+        else missingProject = true;
+      }
+      if (missingProject) {
+        searchStatus.setAttribute("role", "alert");
+        searchStatus.textContent = "Some results are no longer available. Search again.";
+      } else if (matchedProjects.length === 8 || matchedTasks.length === 20) {
+        searchStatus.textContent = "Showing up to 8 projects and 20 work items. Refine your search for more.";
+      } else {
+        searchStatus.textContent = searchResults.children.length ? "Results" : "No results.";
+      }
+    } catch (reason) {
+      if (request !== searchRequest || !searchDialog.open) return;
+      searchStatus.setAttribute("role", "alert");
+      searchStatus.textContent = `Could not search: ${reason}`;
+    }
+  }, 150);
+});
+
+searchQuery.addEventListener("keydown", event => {
+  if ((event.key === "Enter" || event.key === "ArrowDown") && searchResults.firstElementChild) {
+    event.preventDefault();
+    if (event.key === "Enter") searchResults.firstElementChild.click();
+    else searchResults.firstElementChild.focus();
+  }
+});
+
+function addSearchResult(project, task) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "search-result";
+  const name = document.createElement("strong");
+  name.textContent = task ? task.title : project.name;
+  const description = document.createElement("span");
+  description.textContent = task ? `${project.key}-${task.number} · ${project.name}` : `Project · ${project.key}`;
+  button.append(name, description);
+  button.addEventListener("click", () => {
+    if (busy) return;
+    run(async () => {
+      searchQuery.disabled = searchClose.disabled = searchResults.inert = true;
+      try {
+        selectedProject = project.id;
+        await refresh();
+        if (!currentProject || currentProject.id !== project.id) throw new Error("Project is no longer available.");
+        let currentTask = null;
+        if (task) {
+          const currentTasks = await invoke("tasks", { projectId: project.id });
+          currentTask = currentTasks.find(item => item.id === task.id);
+          if (!currentTask) throw new Error("Work item is no longer available.");
+        }
+        closeSearch(false);
+        if (currentTask) showTaskDetails(currentProject, currentTask);
+        else searchOpen.focus();
+      } catch (reason) {
+        searchStatus.setAttribute("role", "alert");
+        searchStatus.textContent = `Could not open result: ${reason}`;
+      } finally {
+        searchQuery.disabled = searchClose.disabled = searchResults.inert = false;
+      }
+    });
+  });
+  searchResults.append(button);
 }
 
 async function closeTaskDetails() {

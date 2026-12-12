@@ -10,6 +10,7 @@
 <body>
   <aside>
     <h1>OpenBoard</h1>
+    <button id="search-open" type="button" aria-keyshortcuts="Control+K Meta+K">Search… (Ctrl+K)</button>
     <p class="subtitle">Projects</p>
     <nav id="projects" aria-label="Projects"></nav>
     <form id="project-form">
@@ -38,6 +39,14 @@
       <div id="tasks" class="board" aria-label="Board"></div>
     </section>
   </main>
+  <dialog id="search-dialog" aria-labelledby="search-heading">
+    <header class="details-header"><h2 id="search-heading">Search projects and work items</h2></header>
+    <label for="search-query">Search</label>
+    <input id="search-query" type="search" autocomplete="off" placeholder="Name, ID, notes, or label">
+    <p id="search-status" role="status">Enter a search term.</p>
+    <div id="search-results"></div>
+    <div class="details-actions"><button id="search-close" type="button">Close</button></div>
+  </dialog>
   <dialog id="task-details" aria-labelledby="details-heading">
     <form id="details-form">
       <header class="details-header">

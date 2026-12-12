@@ -16,6 +16,8 @@ class Element {
   remove() { this.removed = true; }
   showModal() { this.open = true; }
   close() { this.open = false; }
+  get firstElementChild() { return this.children[0] || null; }
+  click() { this.listeners.click?.(); }
   setPointerCapture(id) { this.captured = id; }
   hasPointerCapture(id) { return this.captured === id; }
   releasePointerCapture() { this.captured = null; }
@@ -27,10 +29,12 @@ const elements = Object.fromEntries(
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
     "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-cancel", "#details-save",
     "#details-archive", "#details-history", "#history-content", "#archive-open", "#archive-dialog",
-    "#archive-heading", "#archive-error", "#archive-list", "#archive-refresh", "#archive-close"]
+    "#archive-heading", "#archive-error", "#archive-list", "#archive-refresh", "#archive-close",
+    "#search-open", "#search-dialog", "#search-query", "#search-status", "#search-results", "#search-close"]
     .map(id => [id, new Element()])
 );
 const project = { id: "p", name: "Project", key: "P" };
+const allProjects = [project];
 const lanes = [{ id: "a", name: "To Do", status: "todo" }, { id: "b", name: "Custom", status: "doing" }];
 const tasks = [
   { id: "1", lane_id: "a", title: "<unsafe>", number: 1, notes: "", kind: "task", priority: "none", due_date: null },
@@ -60,12 +64,15 @@ let preview;
 let dropTarget;
 let poll;
 let versionCalls = 0;
+let searchHandler;
+let searchTimer;
 const documentListeners = {};
 const context = vm.createContext({
   window: { __TAURI__: { core: { invoke: async (command, args) => {
-    if (command === "projects") return [project];
+    if (command === "projects") return allProjects;
+    if (command === "search") return searchHandler(args.query);
     if (command === "lanes") return lanes;
-    if (command === "tasks") return tasks.filter(task => !task.archived_at);
+    if (command === "tasks") return tasks.filter(task => !task.archived_at && (task.project_id || "p") === args.projectId);
     if (command === "archived_tasks") {
       if (archiveListError) throw new Error("Cannot load archive");
       return tasks.filter(task => task.archived_at);
@@ -168,6 +175,8 @@ const context = vm.createContext({
     elementFromPoint: () => dropTarget,
   },
   setInterval: callback => { poll = callback; },
+  setTimeout: callback => { searchTimer = callback; return 1; },
+  clearTimeout: () => { searchTimer = null; },
 });
 
 (async () => {
@@ -521,4 +530,123 @@ const context = vm.createContext({
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#archive-dialog"].open, false);
   assert.equal(elements["#tasks"].children.flatMap(lane => lane.children).some(item => item.dataset.taskId === "1"), true);
+
+  const other = { id: "other", name: "Other", key: "OTH" };
+  const found = { id: "other-task", project_id: "other", lane_id: "a", number: 7, title: "<other>",
+    notes: "A note", kind: "task", priority: "none", due_date: null };
+  allProjects.push(other);
+  tasks.push(found);
+  let queries = [];
+  searchHandler = async query => {
+    queries.push(query);
+    if (query === "fail") throw new Error("Search failed");
+    return [[other], [found], allProjects];
+  };
+  let prevented = false;
+  documentListeners.keydown({ key: "k", ctrlKey: true, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(elements["#search-dialog"].open, true);
+  assert.equal(elements["#search-query"].focused, true);
+  const searchPoll = versionCalls;
+  poll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(versionCalls, searchPoll);
+  const query = value => {
+    elements["#search-query"].value = value;
+    elements["#search-query"].listeners.input();
+  };
+  query("  other  ");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(queries, ["other"]);
+  let results = elements["#search-results"].children;
+  assert.equal(results[0].children[0].textContent, "Other");
+  assert.equal(results[1].children[0].textContent, "<other>");
+  assert.equal(results[1].children[1].textContent, "OTH-7 · Other");
+  query(" ");
+  assert.equal(elements["#search-results"].children.length, 0);
+  assert.equal(searchTimer, null);
+  query("fail");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#search-status"].textContent, /Search failed/);
+  assert.equal(elements["#search-status"].attributes.role, "alert");
+
+  let resolveOld;
+  searchHandler = query => query === "old"
+    ? new Promise(resolve => { resolveOld = resolve; })
+    : Promise.resolve([[other], [], allProjects]);
+  query("old");
+  searchTimer();
+  query("new");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  resolveOld([[], [found], allProjects]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#search-results"].children.length, 1);
+  assert.equal(elements["#search-results"].children[0].children[0].textContent, "Other");
+  elements["#search-query"].listeners.keydown({ key: "Enter", preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#search-dialog"].open, false);
+  assert.equal(elements["#heading"].textContent, "Other");
+
+  await vm.runInContext("selectedProject = 'p'; refresh()", context);
+  searchHandler = async () => [[], [found], allProjects];
+  elements["#search-open"].listeners.click();
+  query("other");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  found.title = "Updated after search";
+  elements["#search-results"].children[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#search-dialog"].open, false);
+  assert.equal(elements["#task-details"].open, true);
+  assert.equal(elements["#details-heading"].textContent, "OTH-7");
+  assert.equal(elements["#details-title"].value, "Updated after search");
+  elements["#details-notes"].value = "Unsaved change";
+  prevented = false;
+  documentListeners.keydown({ key: "k", ctrlKey: true, preventDefault() { prevented = true; } });
+  assert.equal(prevented, false);
+  assert.equal(elements["#search-dialog"].open, false);
+  assert.equal(elements["#details-notes"].value, "Unsaved change");
+  elements["#details-cancel"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+
+  elements["#search-open"].listeners.click();
+  query("other");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  found.archived_at = 1;
+  elements["#search-results"].children[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#search-dialog"].open, true);
+  assert.match(elements["#search-status"].textContent, /no longer available/);
+  assert.notEqual(elements["#task-details"].open, true);
+  documentListeners.keydown({ key: "Escape", preventDefault() {} });
+  assert.equal(elements["#search-dialog"].open, false);
+
+  elements["#search-open"].listeners.click();
+  searchHandler = async () => [[], [], allProjects];
+  query("nothing");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#search-status"].textContent, "No results.");
+  searchHandler = async () => [Array(8).fill(other), [], allProjects];
+  query("many");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#search-status"].textContent, /Refine your search/);
+  searchHandler = async () => [[], [found], [project]];
+  query("missing project");
+  searchTimer();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#search-status"].textContent, /Some results are no longer available/);
+  let resolveClosed;
+  searchHandler = () => new Promise(resolve => { resolveClosed = resolve; });
+  query("waiting");
+  searchTimer();
+  elements["#search-close"].listeners.click();
+  resolveClosed([[other], [], allProjects]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#search-results"].children.length, 0);
 })().catch(error => { console.error(error); process.exitCode = 1; });
