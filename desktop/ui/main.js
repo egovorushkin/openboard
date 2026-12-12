@@ -73,10 +73,20 @@ async function refresh() {
     const column = document.createElement("section");
     column.className = "lane";
     column.dataset.laneId = lane.id;
+    const header = document.createElement("header");
+    header.className = "lane-header";
     const title = document.createElement("h4");
     const laneTasks = allTasks.filter(task => task.lane_id === lane.id);
     title.textContent = `${lane.name}  ${laneTasks.length}`;
-    column.append(title);
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.className = "lane-rename";
+    rename.dataset.laneId = lane.id;
+    rename.textContent = "Rename";
+    rename.setAttribute("aria-label", `Rename ${lane.name} lane`);
+    rename.addEventListener("click", () => renameLane(header, title, rename, lane));
+    header.append(title, rename);
+    column.append(header);
     for (const task of laneTasks) {
       const row = document.createElement("article");
       row.className = "task";
@@ -197,6 +207,54 @@ async function refresh() {
   add.addEventListener("click", () => addBoardLane(creation, add, project.id));
   creation.append(add);
   tasks.append(creation);
+}
+
+function renameLane(header, title, rename, lane) {
+  if (busy || editing || drag) return;
+  setEditing(true);
+  const form = document.createElement("form");
+  form.className = "lane-rename-form";
+  const input = document.createElement("input");
+  input.value = lane.name;
+  input.required = true;
+  input.setAttribute("aria-label", "Lane name");
+  const save = document.createElement("button");
+  save.textContent = "Save";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Cancel";
+  const close = async () => {
+    setEditing(false);
+    rename.disabled = false;
+    header.replaceChildren(title, rename);
+    rename.focus();
+    await refresh();
+    [...document.querySelectorAll("#tasks .lane-rename")]
+      .find(button => button.dataset.laneId === lane.id)?.focus();
+  };
+  cancel.addEventListener("click", () => run(close));
+  form.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      run(close);
+    }
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    run(async () => {
+      input.disabled = save.disabled = cancel.disabled = true;
+      try {
+        await invoke("rename_lane", { laneId: lane.id, name: input.value });
+      } finally {
+        input.disabled = save.disabled = cancel.disabled = false;
+        input.focus();
+      }
+      await close();
+    });
+  });
+  form.append(input, save, cancel);
+  header.replaceChildren(form);
+  input.focus();
 }
 
 function addBoardLane(container, add, projectId) {

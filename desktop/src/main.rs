@@ -64,6 +64,13 @@ fn create_lane(state: State<'_, Store>, project_id: String, name: String) -> Res
 }
 
 #[tauri::command]
+fn rename_lane(state: State<'_, Store>, lane_id: String, name: String) -> Result<Lane, String> {
+    store(&state)?
+        .rename_lane(lane_id, name)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn create_task(
     state: State<'_, Store>,
     project_id: String,
@@ -135,6 +142,7 @@ fn main() {
             data_version,
             create_project,
             create_lane,
+            rename_lane,
             create_task,
             rename_task,
             move_task
@@ -146,6 +154,31 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renaming_a_lane_preserves_its_status_and_tasks() {
+        let store = ProjectStore::open(":memory:".into()).unwrap();
+        let project = store.create_project("Project".into()).unwrap();
+        let lane = store
+            .lanes(project.id.clone())
+            .unwrap()
+            .into_iter()
+            .find(|lane| lane.status == TaskStatus::Done)
+            .unwrap();
+        let task = store
+            .create_task(lane.id.clone(), "Finished".into(), false)
+            .unwrap();
+
+        assert!(store.rename_lane(lane.id.clone(), "  ".into()).is_err());
+        let renamed = store
+            .rename_lane(lane.id.clone(), "Shipped".into())
+            .unwrap();
+        assert_eq!(renamed.name, "Shipped");
+        assert_eq!(renamed.id, lane.id);
+        assert_eq!(renamed.status, lane.status);
+        assert_eq!(renamed.sort_order, lane.sort_order);
+        assert_eq!(store.tasks(project.id).unwrap(), vec![task]);
+    }
 
     #[test]
     fn creates_tasks_only_in_the_selected_projects_lanes() {

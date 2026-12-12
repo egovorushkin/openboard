@@ -31,6 +31,7 @@ const tasks = [
 let moveError = false;
 let createError = false;
 let laneError = false;
+let renameLaneError = false;
 let lastCreate;
 let lastLane;
 let lastMove;
@@ -50,6 +51,13 @@ const context = vm.createContext({
       if (laneError || !args.name.trim()) throw new Error("Cannot create lane");
       const lane = { id: `lane-${lanes.length}`, name: args.name.trim(), status: "doing" };
       lanes.push(lane);
+      return lane;
+    }
+    if (command === "rename_lane") {
+      if (renameLaneError || !args.name.trim()) throw new Error("Cannot rename lane");
+      const lane = lanes.find(item => item.id === args.laneId);
+      if (!lane) throw new Error("Lane not found");
+      lane.name = args.name.trim();
       return lane;
     }
     if (command === "create_task") {
@@ -85,9 +93,9 @@ const context = vm.createContext({
   await new Promise(resolve => setImmediate(resolve));
   await vm.runInContext("selectedProject = 'p'; refresh()", context);
   const [first, second] = elements["#tasks"].children;
-  assert.equal(first.children[0].textContent, "To Do  1");
+  assert.equal(first.children[0].children[0].textContent, "To Do  1");
   assert.equal(first.children[1].children[1].textContent, "<unsafe>");
-  assert.equal(second.children[0].textContent, "Custom  1");
+  assert.equal(second.children[0].children[0].textContent, "Custom  1");
   assert.equal(second.children[1].children[1].textContent, "Second");
   const move = first.children[1].children[3];
   assert.equal(move.attributes["aria-label"], "Move P-1 to lane");
@@ -96,7 +104,7 @@ const context = vm.createContext({
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(tasks[0].lane_id, "b");
   const updated = elements["#tasks"].children[1];
-  assert.equal(updated.children[0].textContent, "Custom  2");
+  assert.equal(updated.children[0].children[0].textContent, "Custom  2");
   const retry = updated.children[1].children[3];
   moveError = true;
   retry.value = "a";
@@ -186,7 +194,7 @@ const context = vm.createContext({
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lastLane.projectId, "p");
   assert.equal(lastLane.name, "Review");
-  assert.equal(elements["#tasks"].children[2].children[0].textContent, "Review  0");
+  assert.equal(elements["#tasks"].children[2].children[0].children[0].textContent, "Review  0");
   addFor(2).listeners.click();
   form = elements["#tasks"].children[2].children.at(-1).children[0];
   form.children[0].value = "Review item";
@@ -200,4 +208,40 @@ const context = vm.createContext({
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lanes.length, 3);
   assert.equal(laneForm().textContent, "+ Add lane");
+
+  const header = () => elements["#tasks"].children[2].children[0];
+  assert.equal(header().children[1].attributes["aria-label"], "Rename Review lane");
+  header().children[1].listeners.click();
+  form = header().children[0];
+  assert.equal(form.children[0].value, "Review");
+  form.children[0].value = "In review";
+  renameLaneError = true;
+  const renamePoll = versionCalls;
+  poll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(versionCalls, renamePoll);
+  form.listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(form.children[0].value, "In review");
+  assert.match(elements["#error"].textContent, /Cannot rename lane/);
+  assert.equal(lanes[2].name, "Review");
+  renameLaneError = false;
+  form.children[0].value = "  ";
+  form.listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(form.children[0].value, "  ");
+  assert.equal(lanes[2].name, "Review");
+  form.children[0].value = "In review";
+  form.listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(header().children[0].textContent, "In review  1");
+  assert.equal(header().children[1].attributes["aria-label"], "Rename In review lane");
+  assert.equal(tasks.at(-1).lane_id, lanes[2].id);
+  assert.equal(lanes[2].status, "doing");
+  header().children[1].listeners.click();
+  form = header().children[0];
+  form.children[0].value = "Cancelled";
+  form.listeners.keydown({ key: "Escape", preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lanes[2].name, "In review");
 })().catch(error => { console.error(error); process.exitCode = 1; });
