@@ -13,19 +13,23 @@ let selectedProject = null;
 let seenVersion = null;
 let editing = false;
 let busy = false;
-let draggedTask = null;
-let dragPreview = null;
+let drag = null;
 
 function finishDrag() {
-  draggedTask = null;
-  dragPreview?.element.remove();
-  dragPreview = null;
+  const previous = drag;
+  drag = null;
+  if (!previous) return;
+  previous.preview?.remove();
+  if (previous.row.hasPointerCapture(previous.pointerId)) {
+    previous.row.releasePointerCapture(previous.pointerId);
+  }
 }
 
-document.addEventListener("dragover", event => {
-  if (!dragPreview) return;
-  dragPreview.element.style.left = `${event.clientX - dragPreview.x}px`;
-  dragPreview.element.style.top = `${event.clientY - dragPreview.y}px`;
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && drag) {
+    event.preventDefault();
+    finishDrag();
+  }
 });
 
 function showError(message) {
@@ -68,60 +72,70 @@ async function refresh() {
   for (const lane of allLanes) {
     const column = document.createElement("section");
     column.className = "lane";
+    column.dataset.laneId = lane.id;
     const title = document.createElement("h4");
     const laneTasks = allTasks.filter(task => task.lane_id === lane.id);
     title.textContent = `${lane.name}  ${laneTasks.length}`;
     column.append(title);
-    column.addEventListener("dragover", event => {
-      if (draggedTask && !editing) event.preventDefault();
-    });
-    column.addEventListener("drop", event => {
-      if (!draggedTask || editing) return;
-      event.preventDefault();
-      const task = draggedTask;
-      const target = event.target.closest(".task");
-      finishDrag();
-      if (target?.dataset.taskId === task.id) return;
-      const others = laneTasks.filter(item => item.id !== task.id);
-      let index = others.length;
-      if (target) {
-        const position = others.findIndex(item => item.id === target.dataset.taskId);
-        if (position !== -1) index = position + (event.clientY >= target.getBoundingClientRect().top + target.offsetHeight / 2 ? 1 : 0);
-      }
-      run(async () => {
-        await invoke("move_task", { taskId: task.id, laneId: lane.id, index });
-        await refresh();
-      });
-    });
     for (const task of laneTasks) {
       const row = document.createElement("article");
       row.className = "task";
       row.dataset.taskId = task.id;
-      row.draggable = true;
-      row.addEventListener("dragstart", event => {
-        if (busy || editing || draggedTask) {
-          event.preventDefault();
-          return;
-        }
-        draggedTask = task;
+      row.addEventListener("pointerdown", event => {
+        if (event.button !== 0 || busy || editing || drag ||
+            event.target.closest("button, select, input, textarea, a")) return;
+        event.preventDefault();
         const bounds = row.getBoundingClientRect();
-        const preview = row.cloneNode(true);
-        preview.className = "task drag-preview";
-        preview.setAttribute("aria-hidden", "true");
-        preview.setAttribute("inert", "");
-        preview.style.width = `${bounds.width}px`;
-        preview.style.height = `${bounds.height}px`;
-        preview.style.left = `${bounds.left}px`;
-        preview.style.top = `${bounds.top}px`;
-        document.body.append(preview);
-        dragPreview = { element: preview, x: event.clientX - bounds.left, y: event.clientY - bounds.top };
-        const blank = document.createElement("canvas");
-        blank.width = blank.height = 1;
-        event.dataTransfer.setDragImage(blank, 0, 0);
-        event.dataTransfer.setData("text/plain", task.id);
-        event.dataTransfer.effectAllowed = "move";
+        drag = {
+          row, task, pointerId: event.pointerId, bounds,
+          startX: event.clientX, startY: event.clientY, preview: null,
+        };
+        row.setPointerCapture(event.pointerId);
       });
-      row.addEventListener("dragend", finishDrag);
+      row.addEventListener("pointermove", event => {
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        const x = event.clientX - drag.startX;
+        const y = event.clientY - drag.startY;
+        if (!drag.preview && Math.hypot(x, y) >= 4) {
+          const preview = row.cloneNode(true);
+          preview.className = "task drag-preview";
+          preview.setAttribute("aria-hidden", "true");
+          preview.setAttribute("inert", "");
+          preview.style.width = `${drag.bounds.width}px`;
+          preview.style.height = `${drag.bounds.height}px`;
+          document.body.append(preview);
+          drag.preview = preview;
+        }
+        if (drag.preview) {
+          drag.preview.style.left = `${drag.bounds.left + x}px`;
+          drag.preview.style.top = `${drag.bounds.top + y}px`;
+        }
+      });
+      row.addEventListener("pointerup", event => {
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        const moved = drag.task;
+        const target = drag.preview && document.elementFromPoint(event.clientX, event.clientY);
+        const destination = target?.closest(".lane");
+        const targetCard = target?.closest(".task");
+        finishDrag();
+        if (!destination || targetCard?.dataset.taskId === moved.id) return;
+        const laneId = destination.dataset.laneId;
+        const others = allTasks.filter(item => item.lane_id === laneId && item.id !== moved.id);
+        let index = others.length;
+        if (targetCard) {
+          const position = others.findIndex(item => item.id === targetCard.dataset.taskId);
+          if (position !== -1) index = position + (event.clientY >= targetCard.getBoundingClientRect().top + targetCard.offsetHeight / 2 ? 1 : 0);
+        }
+        run(async () => {
+          await invoke("move_task", { taskId: moved.id, laneId, index });
+          await refresh();
+        });
+      });
+      for (const name of ["pointercancel", "lostpointercapture"]) {
+        row.addEventListener(name, event => {
+          if (drag?.pointerId === event.pointerId) finishDrag();
+        });
+      }
       const id = document.createElement("span");
       id.className = "task-id";
       id.textContent = `${project.key}-${task.number}`;
@@ -140,7 +154,7 @@ async function refresh() {
       }
       move.value = task.lane_id;
       move.addEventListener("change", () => {
-        if (busy || editing || draggedTask) {
+        if (busy || editing || drag) {
           move.value = task.lane_id;
           return;
         }
@@ -168,7 +182,7 @@ async function refresh() {
 }
 
 function editTask(row, projectId, task) {
-  if (busy || editing || draggedTask) return;
+  if (busy || editing || drag) return;
   setEditing(true);
   const form = document.createElement("form");
   const input = document.createElement("input");
@@ -234,7 +248,7 @@ run(async () => {
   await refresh();
 });
 setInterval(() => {
-  if (editing || draggedTask || ["INPUT", "SELECT"].includes(document.activeElement?.tagName)) return;
+  if (editing || drag || ["INPUT", "SELECT"].includes(document.activeElement?.tagName)) return;
   run(async () => {
     const version = await invoke("data_version");
     if (version !== seenVersion) {

@@ -12,6 +12,9 @@ class Element {
   cloneNode() { return new Element(); }
   getBoundingClientRect() { return { left: 10, top: 20, width: 200, height: 100 }; }
   remove() { this.removed = true; }
+  setPointerCapture(id) { this.captured = id; }
+  hasPointerCapture(id) { return this.captured === id; }
+  releasePointerCapture() { this.captured = null; }
 }
 
 const elements = Object.fromEntries(
@@ -27,7 +30,7 @@ const tasks = [
 let moveError = false;
 let lastMove;
 let preview;
-let dragImage;
+let dropTarget;
 const documentListeners = {};
 const context = vm.createContext({
   window: { __TAURI__: { core: { invoke: async (command, args) => {
@@ -50,6 +53,7 @@ const context = vm.createContext({
     querySelector: id => elements[id],
     querySelectorAll: () => [],
     createElement: () => new Element(),
+    elementFromPoint: () => dropTarget,
   },
   setInterval: () => {},
 });
@@ -80,30 +84,26 @@ const context = vm.createContext({
   assert.match(elements["#error"].textContent, /Cannot move/);
   assert.equal(tasks[0].lane_id, "b");
   moveError = false;
-  updated.children[1].listeners.dragstart({
-    clientX: 30,
-    clientY: 40,
-    dataTransfer: { setData() {}, setDragImage: image => { dragImage = image; } },
+  const row = updated.children[1];
+  row.listeners.pointerdown({
+    button: 0, pointerId: 1, clientX: 30, clientY: 40,
+    target: { closest: () => null }, preventDefault() {},
   });
+  row.listeners.pointermove({ pointerId: 1, clientX: 90, clientY: 100 });
   assert.equal(preview.style.width, "200px");
   assert.equal(preview.style.height, "100px");
-  assert.equal(dragImage.width, 1);
-  documentListeners.dragover({ clientX: 90, clientY: 100 });
   assert.equal(preview.style.left, "70px");
   assert.equal(preview.style.top, "80px");
-  updated.children[1].listeners.dragend();
+  row.listeners.pointercancel({ pointerId: 1 });
   assert.equal(preview.removed, true);
   assert.equal(tasks[0].lane_id, "b");
-  updated.children[1].listeners.dragstart({
-    clientX: 30,
-    clientY: 40,
-    dataTransfer: { setData() {}, setDragImage() {} },
+  row.listeners.pointerdown({
+    button: 0, pointerId: 2, clientX: 30, clientY: 40,
+    target: { closest: () => null }, preventDefault() {},
   });
-  elements["#tasks"].children[0].listeners.drop({
-    preventDefault() {},
-    target: { closest: () => null },
-  });
-  updated.children[1].listeners.dragend();
+  row.listeners.pointermove({ pointerId: 2, clientX: 90, clientY: 100 });
+  dropTarget = { closest: selector => selector === ".lane" ? elements["#tasks"].children[0] : null };
+  row.listeners.pointerup({ pointerId: 2, clientX: 90, clientY: 100 });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(preview.removed, true);
   assert.equal(tasks[0].lane_id, "a");
