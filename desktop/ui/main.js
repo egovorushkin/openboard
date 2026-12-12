@@ -51,6 +51,10 @@ const themeColorLabels = [1, 2, 3].map(index => document.querySelector(`#theme-c
 const projectEditCancel = document.querySelector("#project-edit-cancel");
 const taskForm = document.querySelector("#task-form");
 const viewLayout = document.querySelector("#view-layout");
+const appAppearance = document.querySelector("#app-appearance");
+const cardDensity = document.querySelector("#card-density");
+const cardProperties = Object.fromEntries(["id", "priority", "due", "labels", "module"]
+  .map(name => [name, document.querySelector(`#card-${name}`)]));
 const filterKind = document.querySelector("#filter-kind");
 const filterPriority = document.querySelector("#filter-priority");
 const filterLabel = document.querySelector("#filter-label");
@@ -140,6 +144,7 @@ const disabledBeforeEditing = new WeakMap();
 const historyRequests = new WeakMap();
 
 try {
+  loadDisplayPreferences();
   const layout = window.localStorage.getItem("openboard.layout");
   const backlog = window.localStorage.getItem("openboard.backlog");
   const done = window.localStorage.getItem("openboard.doneWindow");
@@ -165,6 +170,33 @@ try {
   if (pinsExpanded === "false") setSectionExpanded(pinsToggle, pinList, false);
 } catch (reason) {
   settingsError = `Could not load view settings: ${reason}`;
+}
+
+function loadDisplayPreferences() {
+  const raw = window.localStorage.getItem("openboard.display");
+  if (raw === null) return;
+  const saved = JSON.parse(raw);
+  if (!saved || Array.isArray(saved) || !["auto", "light", "dark"].includes(saved.appearance) ||
+      !["comfortable", "compact"].includes(saved.density) ||
+      Object.keys(cardProperties).some(name => typeof saved[name] !== "boolean")) {
+    throw new Error("Invalid display preferences.");
+  }
+  appAppearance.value = saved.appearance;
+  cardDensity.value = saved.density;
+  for (const [name, control] of Object.entries(cardProperties)) control.checked = saved[name];
+}
+
+function applyDisplayPreferences() {
+  document.body.style.colorScheme = appAppearance.value === "auto" ? "" : appAppearance.value;
+  tasks.dataset.density = cardDensity.value;
+}
+
+function saveDisplayPreferences() {
+  window.localStorage.setItem("openboard.display", JSON.stringify({
+    appearance: appAppearance.value,
+    density: cardDensity.value,
+    ...Object.fromEntries(Object.entries(cardProperties).map(([name, control]) => [name, control.checked]))
+  }));
 }
 
 function showSidebar(visible) {
@@ -843,6 +875,7 @@ projectEditor.addEventListener("submit", event => {
 });
 
 async function refresh() {
+  applyDisplayPreferences();
   const allProjects = await invoke("projects");
   if (selectedProject && !allProjects.some(project => project.id === selectedProject)) {
     selectedProject = null;
@@ -1065,6 +1098,7 @@ async function refresh() {
       }
       const id = document.createElement("span");
       id.className = "task-id";
+      id.hidden = !cardProperties.id.checked;
       id.textContent = `${project.key}-${task.number}`;
       const label = document.createElement("strong");
       label.textContent = task.title;
@@ -1127,7 +1161,7 @@ async function refresh() {
       row.append(id, label, actions, move);
       const properties = document.createElement("div");
       properties.className = "task-properties";
-      for (const label of allLabels.filter(item => (task.label_ids || []).includes(item.id))) {
+      for (const label of allLabels.filter(item => cardProperties.labels.checked && (task.label_ids || []).includes(item.id))) {
         const chip = document.createElement("span");
         chip.className = `label-chip color-${labelColors.includes(label.color) ? label.color : "gray"}`;
         chip.textContent = label.name;
@@ -1135,11 +1169,21 @@ async function refresh() {
         properties.append(chip);
       }
       const module = allModules.find(item => item.id === task.module_id);
-      if (module) {
+      if (module && cardProperties.module.checked) {
         const chip = document.createElement("span");
         chip.className = "module-chip";
         chip.textContent = module.name;
         chip.setAttribute("aria-label", `Module: ${module.name}`);
+        properties.append(chip);
+      }
+      if (cardProperties.priority.checked && task.priority && task.priority !== "none") {
+        const chip = document.createElement("span");
+        chip.textContent = `Priority: ${task.priority}`;
+        properties.append(chip);
+      }
+      if (cardProperties.due.checked && task.due_date) {
+        const chip = document.createElement("span");
+        chip.textContent = `Due: ${task.due_date}`;
         properties.append(chip);
       }
       if (properties.children.length) row.append(properties);
@@ -1197,6 +1241,7 @@ async function updateView() {
       window.localStorage.setItem("openboard.layout", viewLayout.value);
       window.localStorage.setItem("openboard.backlog", String(showBacklog.checked));
       window.localStorage.setItem("openboard.doneWindow", doneWindow.value);
+      saveDisplayPreferences();
     } catch (reason) {
       throw new Error(`Could not save view settings: ${reason}`);
     }
@@ -1206,7 +1251,7 @@ async function updateView() {
 for (const control of [filterKind, filterPriority, filterLabel, filterModule]) {
   control.addEventListener("change", () => requestViewUpdate(false));
 }
-for (const control of [viewLayout, showBacklog, doneWindow]) {
+for (const control of [viewLayout, showBacklog, doneWindow, appAppearance, cardDensity, ...Object.values(cardProperties)]) {
   control.addEventListener("change", () => requestViewUpdate(true));
 }
 clearFilters.addEventListener("click", () => {

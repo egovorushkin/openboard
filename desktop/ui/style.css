@@ -1,6 +1,6 @@
 :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
 * { box-sizing: border-box; }
-body { display: flex; margin: 0; min-height: 100vh; background: light-dark(#d5d9ea, #272c3e); }
+body { display: flex; margin: 0; min-height: 100vh; background: light-dark(#d5d9ea, #272c3e); color: light-dark(#1d1d24, #f5f5f8); }
 aside { position: relative; width: 220px; flex: none; padding: 22px 12px; background-color: light-dark(#d5d9ea, #272c3e); color: light-dark(#1d1d24, #f5f5f8); }
 aside::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: url("grain.svg"); opacity: var(--theme-grain, 0); mix-blend-mode: soft-light; }
 h1 { margin: 0 8px 26px; font-size: 19px; }
@@ -24,7 +24,7 @@ nav button[aria-current="true"] { background: light-dark(#bbc3db, #454d67); font
 #manage-projects { width: 100%; margin-top: 12px; }
 main { flex: 1; min-width: 0; margin: 8px 8px 8px 0; background: light-dark(#f5f5f8, #202128); border-radius: 12px; overflow: hidden; }
 aside[hidden] + main { margin-left: 8px; }
-.page-header { display: flex; align-items: center; gap: 20px; padding: 18px 22px; border-bottom: 1px solid light-dark(#dedee5, #393a43); }
+.page-header { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 18px 22px; border-bottom: 1px solid light-dark(#dedee5, #393a43); }
 .page-header h2, .board-header h3 { margin: 0; font-size: 16px; }
 .page-header span { opacity: .6; }
 #project-tabs { display: flex; gap: 6px; margin-left: auto; }
@@ -87,6 +87,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .task { display: grid; gap: 8px; background: light-dark(#fff, #393b46); border-radius: 10px; margin-bottom: 8px; padding: 12px; box-shadow: 0 1px 3px #0002; overflow-wrap: anywhere; }
 .task { cursor: grab; touch-action: none; }
 .task:active { cursor: grabbing; }
+.board[data-density="compact"] .task { padding: 8px; gap: 6px; margin-bottom: 6px; }
+.list-view .task > strong { grid-column: 2; }
+.list-view .task > .task-actions { grid-column: 3; }
+.list-view .task > select { grid-column: 4; }
+@media (max-width: 760px) {
+  .list-view .task > .task-actions { grid-column: 1; }
+  .list-view .task > select { grid-column: 2; }
+}
 .drag-preview { position: fixed; z-index: 10; margin: 0; pointer-events: none; opacity: .9; }
 .task-id { font-size: 12px; opacity: .65; }
 .task-actions { display: flex; flex-wrap: wrap; gap: 6px; }

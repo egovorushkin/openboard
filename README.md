@@ -101,6 +101,8 @@ include sidebar colors, appearance, tint and grain; the controls differ from mac
 symbol icons are retained but are not rendered on Linux. Manage projects also supports JSON export
 for all data or one project with a native Save As dialog, plus merge and replace imports with
 a native Open dialog. Replace asks for confirmation; cancelling either dialog changes nothing.
+Appearance (System, Light or Dark), card density and visible card properties are saved locally.
+Per-project sidebar appearance can override the app appearance.
 It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
 the latest changes still need testing there. Windows has not been tested.
 Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases

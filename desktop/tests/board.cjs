@@ -46,7 +46,8 @@ const elements = Object.fromEntries(
     "#details-archive", "#details-history", "#history-content", "#archive-open", "#archive-dialog",
     "#archive-heading", "#archive-error", "#archive-list", "#archive-refresh", "#archive-close",
     "#search-open", "#search-dialog", "#search-query", "#search-status", "#search-results", "#search-close",
-    "#view-layout", "#filter-kind", "#filter-priority", "#filter-label", "#filter-module",
+    "#view-layout", "#app-appearance", "#card-density", "#card-id", "#card-priority", "#card-due", "#card-labels", "#card-module",
+    "#filter-kind", "#filter-priority", "#filter-label", "#filter-module",
     "#clear-filters", "#done-window", "#show-backlog", "#filter-summary", "#categories-open", "#categories-dialog",
     "#categories-heading", "#categories-error", "#categories-list", "#categories-actions", "#categories-retry",
     "#categories-close", "#category-editor", "#category-editor-heading", "#category-name", "#category-color",
@@ -70,6 +71,10 @@ const preferences = new Map([
 elements["#projects-toggle"].setAttribute("aria-expanded", "true");
 elements["#pins-toggle"].setAttribute("aria-expanded", "true");
 elements["#view-layout"].value = "board";
+elements["#app-appearance"].value = "auto";
+elements["#card-density"].value = "comfortable";
+for (const name of ["id", "labels", "module"]) elements[`#card-${name}`].checked = true;
+for (const name of ["priority", "due"]) elements[`#card-${name}`].checked = false;
 elements["#done-window"].value = "all";
 elements["#show-backlog"].checked = true;
 for (const id of ["#filter-kind", "#filter-priority", "#filter-label", "#filter-module"]) elements[id].value = "";
@@ -299,7 +304,7 @@ const context = vm.createContext({
     throw new Error(`Unexpected command: ${command}`);
   } } } },
   document: {
-    body: { append: element => { preview = element; } },
+    body: { style: {}, append: element => { preview = element; } },
     addEventListener: (name, callback) => { documentListeners[name] = callback; },
     querySelector: id => elements[id],
     querySelectorAll: () => [],
@@ -1016,6 +1021,34 @@ const context = vm.createContext({
   const chips = assignmentRow.children[4].children;
   assert.deepEqual(chips.map(chip => chip.textContent), ["User Experience", "Release", "Later"]);
   assert.equal(chips[1].className, "label-chip color-red");
+  elements["#app-appearance"].value = "light";
+  elements["#card-density"].value = "compact";
+  elements["#card-id"].checked = false;
+  elements["#card-labels"].checked = false;
+  elements["#card-module"].checked = false;
+  elements["#card-priority"].checked = true;
+  elements["#card-due"].checked = true;
+  elements["#card-density"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  const displayRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
+  assert.equal(context.document.body.style.colorScheme, "light");
+  assert.equal(elements["#tasks"].dataset.density, "compact");
+  assert.equal(displayRow.children[0].hidden, true);
+  assert.deepEqual(displayRow.children[4].children.map(chip => chip.textContent), ["Priority: high", "Due: 2026-12-15"]);
+  elements["#app-appearance"].value = "dark";
+  elements["#card-density"].value = "comfortable";
+  vm.runInContext("loadDisplayPreferences()", context);
+  assert.equal(elements["#app-appearance"].value, "light");
+  assert.equal(elements["#card-density"].value, "compact");
+  preferences.set("openboard.display", '{"appearance":"invalid"}');
+  assert.throws(() => vm.runInContext("loadDisplayPreferences()", context), /Invalid display preferences/);
+  for (const name of ["id", "labels", "module"]) elements[`#card-${name}`].checked = true;
+  for (const name of ["priority", "due"]) elements[`#card-${name}`].checked = false;
+  elements["#app-appearance"].value = "auto";
+  elements["#card-density"].value = "comfortable";
+  elements["#app-appearance"].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(context.document.body.style.colorScheme, "");
   elements["#manage-projects"].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#projects-dialog"].open, true);

@@ -38,6 +38,7 @@
       <button id="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="true" aria-keyshortcuts="Control+S Meta+S">Hide sidebar</button>
       <h2 id="heading">Select a project</h2>
       <span id="layout-heading">Board</span>
+      <label>Appearance <select id="app-appearance"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <nav id="project-tabs" aria-label="Project pages" hidden>
         <button id="overview-open" type="button">Overview</button>
         <button id="board-open" type="button">Work items</button>
@@ -73,6 +74,15 @@
           <select id="done-window"><option value="all">All</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
         </label>
         <label><input id="show-backlog" type="checkbox" checked> Show backlog on board</label>
+        <details>
+          <summary>Card display</summary>
+          <label>Density <select id="card-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label>
+          <label><input id="card-id" type="checkbox" checked> Task ID</label>
+          <label><input id="card-priority" type="checkbox"> Priority</label>
+          <label><input id="card-due" type="checkbox"> Due date</label>
+          <label><input id="card-labels" type="checkbox" checked> Labels</label>
+          <label><input id="card-module" type="checkbox" checked> Module</label>
+        </details>
       </div>
       <p id="filter-summary" class="board-help" aria-live="polite"></p>
       <p class="board-help">Drag a work item to reorder it, or use its lane selector to move it.</p>
