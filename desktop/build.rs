@@ -23,6 +23,7 @@ fn main() {
             "lanes",
             "data_version",
             "create_project",
+            "suggest_project_key",
             "all_projects",
             "update_project_details",
             "set_project_archived",

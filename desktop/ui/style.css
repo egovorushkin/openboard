@@ -45,6 +45,8 @@ form { display: flex; flex-wrap: wrap; gap: 6px; }
 #project-form { margin: 24px 8px 0; }
 #project-form label { width: 100%; font-weight: 600; }
 #project-form input { width: 100%; }
+#project-key-preview { width: 100%; margin: 0; font-size: 12px; opacity: .8; }
+#project-key-preview[role="alert"] { color: light-dark(#a00000, #ffaaaa); opacity: 1; }
 #task-form { align-items: center; }
 input, textarea, button, select { font: inherit; border: 1px solid light-dark(#d0d1d8, #555762); border-radius: 8px; padding: 7px 10px; }
 input, textarea { min-width: 0; background: light-dark(#fff, #2c2d35); color: inherit; }

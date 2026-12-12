@@ -258,7 +258,8 @@ pub struct NewProject {
 }
 
 impl NewProject {
-    pub(crate) fn named(name: String) -> Self {
+    /// Creates a project draft with the default appearance and an automatically chosen key.
+    pub fn named(name: String) -> Self {
         NewProject {
             name,
             key: String::new(),

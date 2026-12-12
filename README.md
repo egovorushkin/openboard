@@ -87,7 +87,7 @@ build output.
 ## Experimental Windows and Linux prototype
 
 The incomplete Tauri prototype in `desktop/` is separate from the native Mac app. It currently
-supports a cross-project Home and project Overview, creating, editing, reordering, archiving and restoring projects, board lanes and work items
+supports a cross-project Home and project Overview, creating projects with an optional key and emoji icon, editing, reordering, archiving and restoring projects, board lanes and work items
 (including directly in a lane), displaying
 and moving work items in lanes, editing work-item title, plain-text Markdown notes, type, priority
 and due date, viewing task history, archiving and restoring work items, cross-project search
@@ -96,7 +96,8 @@ assigning them to work items, board/list layouts, filters by type, priority, lab
 module, display options for the backlog and completed items, renaming and reordering
 lanes, changing what a lane counts as, deleting lanes with task reassignment, sidebar pins for
 work items and modules, a resizable and hideable sidebar with foldable sections, and refreshing
-external changes. Notes do not yet have the Mac's live preview.
+external changes. Existing macOS symbol icons are retained but are not rendered on Linux.
+Notes do not yet have the Mac's live preview.
 It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
 the latest changes still need testing there. Windows has not been tested.
 Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases

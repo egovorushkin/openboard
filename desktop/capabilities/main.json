@@ -24,6 +24,7 @@
     "allow-lanes",
     "allow-data-version",
     "allow-create-project",
+    "allow-suggest-project-key",
     "allow-all-projects",
     "allow-update-project-details",
     "allow-set-project-archived",

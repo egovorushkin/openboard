@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use openboard_core::{
-    Lane, Module, Pin, PinKind, Project, ProjectStore, TaskChange, TaskItem, TaskLabel, TaskStatus,
+    Lane, Module, NewProject, Pin, PinKind, Project, ProjectStore, TaskChange, TaskItem, TaskLabel,
+    TaskStatus,
 };
 use tauri::State;
 
@@ -191,9 +192,24 @@ fn data_version(state: State<'_, Store>) -> Result<i64, String> {
 }
 
 #[tauri::command]
-fn create_project(state: State<'_, Store>, name: String) -> Result<Project, String> {
+fn create_project(
+    state: State<'_, Store>,
+    name: String,
+    key: String,
+    icon: String,
+) -> Result<Project, String> {
+    let mut draft = NewProject::named(name);
+    draft.key = key;
+    draft.icon = icon;
     store(&state)?
-        .create_project(name)
+        .create_project_from(draft)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn suggest_project_key(state: State<'_, Store>, name: String) -> Result<String, String> {
+    store(&state)?
+        .suggest_project_key(name)
         .map_err(|error| error.to_string())
 }
 
@@ -378,6 +394,7 @@ fn main() {
             lanes,
             data_version,
             create_project,
+            suggest_project_key,
             all_projects,
             update_project_details,
             set_project_archived,

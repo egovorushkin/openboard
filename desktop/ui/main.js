@@ -22,6 +22,11 @@ const overviewOpen = document.querySelector("#overview-open");
 const boardOpen = document.querySelector("#board-open");
 const error = document.querySelector("#error");
 const projectForm = document.querySelector("#project-form");
+const projectName = document.querySelector("#project-name");
+const projectKey = document.querySelector("#project-key");
+const projectIcon = document.querySelector("#project-icon");
+const projectKeyPreview = document.querySelector("#project-key-preview");
+const projectCancel = document.querySelector("#project-cancel");
 const manageProjects = document.querySelector("#manage-projects");
 const projectsDialog = document.querySelector("#projects-dialog");
 const projectsError = document.querySelector("#projects-error");
@@ -33,6 +38,7 @@ const projectEditor = document.querySelector("#project-editor");
 const editProjectName = document.querySelector("#edit-project-name");
 const editProjectKey = document.querySelector("#edit-project-key");
 const editProjectNotes = document.querySelector("#edit-project-notes");
+const editProjectIcon = document.querySelector("#edit-project-icon");
 const projectEditCancel = document.querySelector("#project-edit-cancel");
 const taskForm = document.querySelector("#task-form");
 const viewLayout = document.querySelector("#view-layout");
@@ -96,6 +102,8 @@ let selectedProject = null;
 let selectedPage = "board";
 let currentProject = null;
 let projectDraft = null;
+let projectKeyRequest = 0;
+let suggestedProjectKey = "";
 let seenVersion = null;
 let editing = false;
 let busy = false;
@@ -623,6 +631,7 @@ function openProjectEditor(project) {
   editProjectName.value = project.name;
   editProjectKey.value = project.key;
   editProjectNotes.value = project.notes;
+  editProjectIcon.value = project.icon || "";
   editProjectName.focus();
 }
 
@@ -717,7 +726,7 @@ projectEditor.addEventListener("submit", event => {
     try {
       await invoke("update_project_details", {
         original: projectDraft,
-        draft: { ...projectDraft, name: editProjectName.value, key: editProjectKey.value, notes: editProjectNotes.value }
+        draft: { ...projectDraft, name: editProjectName.value, key: editProjectKey.value, notes: editProjectNotes.value, icon: editProjectIcon.value }
       });
       saved = true;
       closeProjectEditor();
@@ -743,7 +752,7 @@ async function refresh() {
   projects.replaceChildren();
   for (const project of allProjects) {
     const button = document.createElement("button");
-    button.textContent = `${project.name} (${project.key})`;
+    button.textContent = `${projectIconText(project)}${project.name} (${project.key})`;
     button.setAttribute("aria-current", String(project.id === selectedProject));
     button.addEventListener("click", () => run(async () => {
       selectedProject = project.id;
@@ -1308,7 +1317,7 @@ function addSearchCommands(query) {
     ["Manage Projects", "archive restore reorder", () => manageProjects.click()],
     ["New Project", "create add project", () => {
       if (sidebar.hidden) toggleSidebar();
-      document.querySelector("#project-name").focus();
+      projectName.focus();
     }],
     [sidebar.hidden ? "Show Sidebar" : "Hide Sidebar", "toggle", toggleSidebar]
   ];
@@ -2011,14 +2020,58 @@ async function run(action) {
   }
 }
 
+function projectIconText(project) {
+  return /[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(project.icon || "") ? `${project.icon} ` : "";
+}
+
+function updateProjectKeyPreview() {
+  const key = projectKey.value.trim().toUpperCase() || suggestedProjectKey || "KEY";
+  projectKeyPreview.setAttribute("role", "status");
+  projectKeyPreview.textContent = `Work items: ${key}-1`;
+}
+
+projectName.addEventListener("input", async () => {
+  const request = ++projectKeyRequest;
+  suggestedProjectKey = "";
+  updateProjectKeyPreview();
+  const name = projectName.value;
+  if (!name.trim()) return;
+  try {
+    const key = await invoke("suggest_project_key", { name });
+    if (request !== projectKeyRequest) return;
+    suggestedProjectKey = key;
+    updateProjectKeyPreview();
+  } catch (reason) {
+    if (request !== projectKeyRequest) return;
+    projectKeyPreview.setAttribute("role", "alert");
+    projectKeyPreview.textContent = `Could not suggest a key: ${reason}`;
+  }
+});
+projectKey.addEventListener("input", updateProjectKeyPreview);
+projectCancel.addEventListener("click", () => {
+  if (busy) return;
+  projectKeyRequest++;
+  suggestedProjectKey = "";
+  projectForm.reset();
+  updateProjectKeyPreview();
+  projectName.focus();
+});
+
 projectForm.addEventListener("submit", event => {
   event.preventDefault();
   run(async () => {
-    const project = await invoke("create_project", { name: document.querySelector("#project-name").value });
+    const project = await invoke("create_project", { name: projectName.value, key: projectKey.value, icon: projectIcon.value });
+    projectKeyRequest++;
+    suggestedProjectKey = "";
+    projectForm.reset();
+    updateProjectKeyPreview();
     selectedProject = project.id;
     selectedPage = "board";
-    projectForm.reset();
-    await refresh();
+    try {
+      await refresh();
+    } catch (reason) {
+      throw new Error(`Project created, but could not refresh: ${reason}`);
+    }
   });
 });
 

@@ -27,11 +27,12 @@ class Element {
 
 const elements = Object.fromEntries(
   ["#sidebar", "#sidebar-toggle", "#sidebar-resize", "#projects-toggle", "#pins-toggle",
-    "#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
+    "#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#error", "#project-form",
+    "#project-name", "#project-key", "#project-icon", "#project-key-preview", "#project-cancel", "#task-form", "#task-title",
     "#pinned", "#pin-list",
     "#home-open", "#home", "#overview", "#project-tabs", "#overview-open", "#board-open",
     "#manage-projects", "#projects-dialog", "#projects-error", "#projects-list", "#projects-actions", "#projects-retry",
-    "#projects-close", "#project-editor", "#edit-project-name", "#edit-project-key", "#edit-project-notes", "#project-edit-cancel",
+    "#projects-close", "#project-editor", "#edit-project-name", "#edit-project-key", "#edit-project-notes", "#edit-project-icon", "#project-edit-cancel",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
     "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-module", "#details-labels", "#details-cancel", "#details-save",
     "#details-archive", "#details-history", "#history-content", "#archive-open", "#archive-dialog",
@@ -46,6 +47,10 @@ const elements = Object.fromEntries(
 );
 const project = { id: "p", name: "Project", key: "P", notes: "", archived: false };
 const allProjects = [project];
+elements["#project-form"].reset = () => {
+  for (const id of ["#project-name", "#project-key", "#project-icon"]) elements[id].value = "";
+};
+elements["#project-name"].value = elements["#project-key"].value = elements["#project-icon"].value = "";
 const pins = [];
 const labels = [{ id: "label", project_id: "p", name: "Design", color: "blue" }];
 const modules = [{ id: "module", project_id: "p", name: "Launch", description: "" }, { id: "other-module", project_id: "p", name: "Later", description: "" }];
@@ -79,6 +84,9 @@ let restoreError = false;
 let categoryError = false;
 let projectError = false;
 let projectRefreshError = false;
+let projectCreateError = false;
+let suggestHandler = async () => "PRO";
+let createdProject;
 let detailsWait;
 let lastDetails;
 let lastStatus;
@@ -98,6 +106,13 @@ const context = vm.createContext({
   window: { localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, value) },
     __TAURI__: { core: { invoke: async (command, args) => {
     if (command === "projects") return allProjects.filter(item => !item.archived);
+    if (command === "suggest_project_key") return suggestHandler(args.name);
+    if (command === "create_project") {
+      if (projectCreateError) throw new Error("Cannot create project");
+      createdProject = { id: "created", name: args.name, key: args.key || "AUTO", icon: args.icon, notes: "", archived: false };
+      allProjects.push(createdProject);
+      return createdProject;
+    }
     if (command === "all_projects") {
       if (projectRefreshError) throw new Error("Cannot load projects");
       return allProjects.map(item => ({ ...item }));
@@ -986,6 +1001,7 @@ const context = vm.createContext({
   elements["#edit-project-name"].value = "Renamed";
   elements["#edit-project-key"].value = "NEW";
   elements["#edit-project-notes"].value = "Description";
+  elements["#edit-project-icon"].value = "🚀";
   projectError = true;
   elements["#project-editor"].listeners.submit({ preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
@@ -996,6 +1012,7 @@ const context = vm.createContext({
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(project.name, "Renamed");
   assert.equal(project.notes, "Description");
+  assert.equal(project.icon, "🚀");
   projectRow = elements["#projects-list"].children[0].children[1];
   projectRefreshError = true;
   projectRow.children[4].listeners.click();
@@ -1097,6 +1114,42 @@ const context = vm.createContext({
   tasks.splice(tasks.indexOf(dashboardItem), 1);
   tasks.splice(tasks.indexOf(otherItem), 1);
   tasks.splice(tasks.indexOf(completedItem), 1);
+  let resolveSuggestion;
+  suggestHandler = name => name === "Old" ? new Promise(resolve => { resolveSuggestion = resolve; }) : Promise.resolve("NEW2");
+  elements["#project-name"].value = "Old";
+  elements["#project-name"].listeners.input();
+  elements["#project-name"].value = "New project";
+  elements["#project-name"].listeners.input();
+  await new Promise(resolve => setImmediate(resolve));
+  resolveSuggestion("OLD");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#project-key-preview"].textContent, "Work items: NEW2-1");
+  elements["#project-key"].value = "ab";
+  elements["#project-key"].listeners.input();
+  assert.equal(elements["#project-key-preview"].textContent, "Work items: AB-1");
+  elements["#project-icon"].value = "🚀";
+  projectCreateError = true;
+  elements["#project-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#error"].textContent, /Cannot create/);
+  assert.equal(elements["#project-name"].value, "New project");
+  assert.equal(elements["#project-icon"].value, "🚀");
+  projectCreateError = false;
+  elements["#project-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(createdProject.key, "ab");
+  assert.equal(createdProject.icon, "🚀");
+  assert.equal(elements["#project-name"].value, "");
+  assert.match(elements["#projects"].children.at(-1).textContent, /^🚀 New project/);
+  assert.equal(vm.runInContext(`projectIconText({ icon: "folder" })`, context), "");
+  suggestHandler = async () => { throw new Error("Unavailable"); };
+  elements["#project-name"].value = "Draft";
+  elements["#project-name"].listeners.input();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#project-key-preview"].textContent, /Unavailable/);
+  elements["#project-cancel"].listeners.click();
+  assert.equal(elements["#project-name"].value, "");
+  assert.equal(elements["#project-key-preview"].textContent, "Work items: KEY-1");
   elements["#view-layout"].value = "board";
   elements["#show-backlog"].checked = true;
   elements["#done-window"].value = "7";

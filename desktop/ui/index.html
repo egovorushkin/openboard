@@ -22,7 +22,13 @@
     <form id="project-form">
       <label for="project-name">New project</label>
       <input id="project-name" required>
-      <button>Create project</button>
+      <label for="project-key">Key (optional)</label>
+      <input id="project-key" maxlength="5" autocomplete="off">
+      <p id="project-key-preview" role="status">Work items: KEY-1</p>
+      <label for="project-icon">Icon (optional)</label>
+      <input id="project-icon" placeholder="Emoji">
+      <button type="submit">Create project</button>
+      <button id="project-cancel" type="button">Clear</button>
     </form>
     <div id="sidebar-resize" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin="210" aria-valuemax="320" aria-valuenow="220" tabindex="0"></div>
   </aside>
@@ -85,6 +91,8 @@
       <input id="edit-project-key" required>
       <label for="edit-project-notes">Description</label>
       <textarea id="edit-project-notes" rows="3"></textarea>
+      <label for="edit-project-icon">Icon</label>
+      <input id="edit-project-icon" placeholder="Emoji or existing icon name">
       <div class="details-actions">
         <button id="project-edit-cancel" type="button">Cancel</button>
         <button type="submit">Save</button>
