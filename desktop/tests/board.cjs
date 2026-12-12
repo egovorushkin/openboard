@@ -26,6 +26,7 @@ class Element {
 
 const elements = Object.fromEntries(
   ["#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
+    "#pinned", "#pin-list",
     "#home-open", "#home", "#overview", "#project-tabs", "#overview-open", "#board-open",
     "#manage-projects", "#projects-dialog", "#projects-error", "#projects-list", "#projects-actions", "#projects-retry",
     "#projects-close", "#project-editor", "#edit-project-name", "#edit-project-key", "#edit-project-notes", "#project-edit-cancel",
@@ -43,6 +44,7 @@ const elements = Object.fromEntries(
 );
 const project = { id: "p", name: "Project", key: "P", notes: "", archived: false };
 const allProjects = [project];
+const pins = [];
 const labels = [{ id: "label", project_id: "p", name: "Design", color: "blue" }];
 const modules = [{ id: "module", project_id: "p", name: "Launch", description: "" }, { id: "other-module", project_id: "p", name: "Later", description: "" }];
 const preferences = new Map();
@@ -114,6 +116,24 @@ const context = vm.createContext({
     if (command === "lanes") return lanes;
     if (command === "labels") return labels.filter(label => label.project_id === args.projectId);
     if (command === "modules") return modules.filter(module => module.project_id === args.projectId);
+    if (command === "pins") return pins.filter(pin => pin.project_id === args.projectId);
+    if (command === "pin_item") {
+      const item = (args.kind === "task" ? tasks : modules).find(item => item.id === args.itemId);
+      if (!item || item.archived_at) throw new Error("Cannot pin item");
+      const pin = { id: `pin-${args.itemId}`, kind: args.kind, item_id: args.itemId, project_id: item.project_id || "p" };
+      if (!pins.some(existing => existing.id === pin.id)) pins.push(pin);
+      return pin;
+    }
+    if (command === "unpin_item") {
+      const index = pins.findIndex(pin => pin.kind === args.kind && pin.item_id === args.itemId);
+      if (index >= 0) pins.splice(index, 1);
+      return;
+    }
+    if (command === "move_pin") {
+      const index = pins.findIndex(pin => pin.id === args.id);
+      pins.splice(args.index, 0, ...pins.splice(index, 1));
+      return pins;
+    }
     if (command === "create_label" || command === "create_module") {
       if (categoryError || !args.name.trim()) throw new Error("Cannot create category");
       const item = { id: `new-${command}`, project_id: args.projectId, name: args.name.trim(),
@@ -147,6 +167,8 @@ const context = vm.createContext({
       if (archiveError) throw new Error("Cannot archive");
       const task = tasks.find(item => item.id === args.taskId);
       task.archived_at = 1;
+      const pinIndex = pins.findIndex(pin => pin.kind === "task" && pin.item_id === task.id);
+      if (pinIndex >= 0) pins.splice(pinIndex, 1);
       return task;
     }
     if (command === "restore_task") {
@@ -930,6 +952,35 @@ const context = vm.createContext({
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#work"].hidden, false);
   assert.equal(elements["#filter-label"].value, "label");
+  const taskForPin = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
+  taskForPin.children[2].children[2].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#pinned"].hidden, false);
+  assert.match(elements["#pin-list"].children[0].children[0].textContent, /NEW-1/);
+  pins.push({ id: "cycle-pin", project_id: "p", kind: "cycle", item_id: "cycle" });
+  elements["#categories-open"].listeners.click();
+  let moduleRows = elements["#categories-list"].children[1].children;
+  moduleRows[1].children[4].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  elements["#categories-close"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#pin-list"].children.length, 2);
+  elements["#pin-list"].children[1].children[1].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(pins.map(pin => pin.kind), ["module", "task", "cycle"]);
+  elements["#pin-list"].children[0].children[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#filter-module"].value, "module");
+  assert.equal(elements["#filter-label"].value, "");
+  elements["#pin-list"].children[1].children[0].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#task-details"].open, true);
+  elements["#details-cancel"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  elements["#pin-list"].children[1].children[3].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pins.some(pin => pin.kind === "task"), false);
+  assert.equal(pins.some(pin => pin.kind === "cycle"), true);
   tasks.splice(tasks.indexOf(dashboardItem), 1);
   tasks.splice(tasks.indexOf(otherItem), 1);
   tasks.splice(tasks.indexOf(completedItem), 1);

@@ -10,6 +10,10 @@ h1 { margin: 0 8px 26px; font-size: 19px; }
 nav { display: grid; gap: 4px; }
 nav button { width: 100%; text-align: left; background: transparent; border-color: transparent; }
 nav button[aria-current="true"] { background: light-dark(#bbc3db, #454d67); font-weight: 600; }
+#pinned { margin-top: 16px; }
+.pin-row { display: flex; align-items: center; gap: 2px; margin-bottom: 4px; }
+.pin-row button { padding: 5px; font-size: 12px; }
+.pin-row .pin-open { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; }
 #manage-projects { width: 100%; margin-top: 12px; }
 main { flex: 1; min-width: 0; margin: 8px 8px 8px 0; background: light-dark(#f5f5f8, #202128); border-radius: 12px; overflow: hidden; }
 .page-header { display: flex; align-items: center; gap: 20px; padding: 18px 22px; border-bottom: 1px solid light-dark(#dedee5, #393a43); }
@@ -75,7 +79,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .task:active { cursor: grabbing; }
 .drag-preview { position: fixed; z-index: 10; margin: 0; pointer-events: none; opacity: .9; }
 .task-id { font-size: 12px; opacity: .65; }
-.task-actions { display: flex; gap: 6px; }
+.task-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .task-properties { display: flex; flex-wrap: wrap; gap: 6px; }
 .list-view .task-properties, .list-preview .task-properties { grid-column: 2 / -1; }
 .label-chip, .module-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }

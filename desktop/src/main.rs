@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use openboard_core::{
-    Lane, Module, Project, ProjectStore, TaskChange, TaskItem, TaskLabel, TaskStatus,
+    Lane, Module, Pin, PinKind, Project, ProjectStore, TaskChange, TaskItem, TaskLabel, TaskStatus,
 };
 use tauri::State;
 
@@ -57,6 +57,34 @@ fn labels(state: State<'_, Store>, project_id: String) -> Result<Vec<TaskLabel>,
 fn modules(state: State<'_, Store>, project_id: String) -> Result<Vec<Module>, String> {
     store(&state)?
         .modules(project_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn pins(state: State<'_, Store>, project_id: String) -> Result<Vec<Pin>, String> {
+    store(&state)?
+        .pins(project_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn pin_item(state: State<'_, Store>, kind: PinKind, item_id: String) -> Result<Pin, String> {
+    store(&state)?
+        .pin_item(kind, item_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn unpin_item(state: State<'_, Store>, kind: PinKind, item_id: String) -> Result<(), String> {
+    store(&state)?
+        .unpin_item(kind, item_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn move_pin(state: State<'_, Store>, id: String, index: u32) -> Result<Vec<Pin>, String> {
+    store(&state)?
+        .move_pin(id, index)
         .map_err(|error| error.to_string())
 }
 
@@ -333,6 +361,10 @@ fn main() {
             tasks,
             labels,
             modules,
+            pins,
+            pin_item,
+            unpin_item,
+            move_pin,
             create_label,
             update_label,
             delete_label,

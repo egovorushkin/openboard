@@ -2,6 +2,8 @@
 
 const invoke = window.__TAURI__.core.invoke;
 const projects = document.querySelector("#projects");
+const pinned = document.querySelector("#pinned");
+const pinList = document.querySelector("#pin-list");
 const tasks = document.querySelector("#tasks");
 const heading = document.querySelector("#heading");
 const layoutHeading = document.querySelector("#layout-heading");
@@ -99,6 +101,7 @@ let detailsLabelControls = [];
 let currentLabels = [];
 let currentModules = [];
 let currentTasks = [];
+let currentPins = [];
 let categoryProject = null;
 let categoryDraft = null;
 let archiveProject = null;
@@ -195,7 +198,7 @@ function showError(message) {
 
 function setEditing(value) {
   editing = value;
-  for (const element of document.querySelectorAll("nav button, #home-open, #manage-projects, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #home button, #overview button, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
+  for (const element of document.querySelectorAll("nav button, #pin-list button, #home-open, #manage-projects, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #home button, #overview button, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
     if (value) {
       disabledBeforeEditing.set(element, element.disabled);
       element.disabled = true;
@@ -204,6 +207,77 @@ function setEditing(value) {
       disabledBeforeEditing.delete(element);
     }
   }
+}
+
+function isPinned(kind, itemId) {
+  return currentPins.some(pin => pin.kind === kind && pin.item_id === itemId);
+}
+
+function renderPins(project, pins, allTasks, modules) {
+  const visible = pins.filter(pin => pin.kind === "task" ? allTasks.some(task => task.id === pin.item_id)
+    : pin.kind === "module" && modules.some(module => module.id === pin.item_id));
+  pinList.replaceChildren();
+  pinned.hidden = !visible.length;
+  visible.forEach((pin, index) => {
+    const item = (pin.kind === "task" ? allTasks : modules).find(item => item.id === pin.item_id);
+    const row = document.createElement("div");
+    row.className = "pin-row";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "pin-open";
+    open.dataset.pinId = pin.id;
+    if (pin.kind === "task") open.dataset.taskId = item.id;
+    open.textContent = pin.kind === "task" ? `${project.key}-${item.number} · ${item.title}` : item.name;
+    open.setAttribute("aria-label", `Open pinned ${pin.kind} ${pin.kind === "task" ? item.title : item.name}`);
+    open.addEventListener("click", () => run(async () => {
+      if (pin.kind === "module") {
+        for (const control of [filterKind, filterPriority, filterLabel, filterModule]) control.value = "";
+        filterModule.value = item.id;
+        selectedPage = "board";
+        await refresh();
+        if (!currentProject || currentProject.id !== project.id || !currentModules.some(module => module.id === item.id)) {
+          throw new Error("Pinned module is no longer available.");
+        }
+      } else {
+        await refresh();
+        if (!currentProject || currentProject.id !== project.id) throw new Error("Project is no longer available.");
+        const task = currentTasks.find(task => task.id === item.id);
+        if (!task) throw new Error("Work item is no longer available.");
+        showTaskDetails(currentProject, task);
+      }
+    }));
+    row.append(open);
+    for (const [label, text, target] of [
+      ["Move up", "↑", visible[index - 1]],
+      ["Move down", "↓", visible[index + 1]]
+    ]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.disabled = !target;
+      button.dataset.pinId = pin.id;
+      button.dataset.action = label;
+      button.setAttribute("aria-label", `${label} pinned ${pin.kind} ${pin.kind === "task" ? item.title : item.name}`);
+      button.addEventListener("click", () => run(async () => {
+        await invoke("move_pin", { id: pin.id, index: pins.findIndex(other => other.id === target.id) });
+        await refresh();
+        const buttons = [...document.querySelectorAll("#pin-list button")].filter(button => button.dataset.pinId === pin.id);
+        (buttons.find(button => button.dataset.action === label && !button.disabled) ||
+          buttons.find(button => button.className === "pin-open"))?.focus();
+      }));
+      row.append(button);
+    }
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Unpin ${pin.kind} ${pin.kind === "task" ? item.title : item.name}`);
+    remove.addEventListener("click", () => run(async () => {
+      await invoke("unpin_item", { kind: pin.kind, itemId: pin.item_id });
+      await refresh();
+    }));
+    row.append(remove);
+    pinList.append(row);
+  });
 }
 
 function dateString(date) {
@@ -556,6 +630,8 @@ async function refresh() {
   }
   const project = allProjects.find(item => item.id === selectedProject);
   currentProject = project || null;
+  pinned.hidden = true;
+  pinList.replaceChildren();
   const isHome = !project && selectedPage === "home";
   heading.textContent = project ? project.name : isHome ? "Home" : "Select a project";
   homeOpen.setAttribute("aria-current", String(isHome));
@@ -571,20 +647,23 @@ async function refresh() {
     if (isHome) await renderHome(allProjects);
     return;
   }
-  const [allLanes, allTasks, allLabels, allModules] = await Promise.all([
+  const [allLanes, allTasks, allLabels, allModules, pins] = await Promise.all([
     invoke("lanes", { projectId: project.id }),
     invoke("tasks", { projectId: project.id }),
     invoke("labels", { projectId: project.id }),
-    invoke("modules", { projectId: project.id })
+    invoke("modules", { projectId: project.id }),
+    invoke("pins", { projectId: project.id })
   ]);
   currentLabels = allLabels;
   currentModules = allModules;
   currentTasks = allTasks;
+  currentPins = pins;
   const sameProject = filterProject === project.id;
   if (!sameProject) filterKind.value = filterPriority.value = "";
   updateFilterOptions(filterLabel, allLabels, "All labels", sameProject ? filterLabel.value : "");
   updateFilterOptions(filterModule, allModules, "All modules", sameProject ? filterModule.value : "");
   filterProject = project.id;
+  renderPins(project, pins, allTasks, allModules);
   if (selectedPage === "overview") renderOverview(project, allTasks, allLabels, allModules);
   tasks.className = viewLayout.value === "list" ? "board list-view" : "board";
   layoutHeading.textContent = workHeading.textContent = viewLayout.value === "list" ? "List" : "Board";
@@ -770,6 +849,19 @@ async function refresh() {
       const actions = document.createElement("div");
       actions.className = "task-actions";
       actions.append(edit, open);
+      const pin = document.createElement("button");
+      pin.type = "button";
+      pin.className = "task-pin-button";
+      pin.dataset.taskId = task.id;
+      pin.textContent = isPinned("task", task.id) ? "Unpin" : "Pin";
+      pin.setAttribute("aria-label", `${pin.textContent} ${project.key}-${task.number}`);
+      pin.addEventListener("click", () => run(async () => {
+        await invoke(isPinned("task", task.id) ? "unpin_item" : "pin_item", { kind: "task", itemId: task.id });
+        await refresh();
+        [...document.querySelectorAll("#tasks .task-pin-button")]
+          .find(button => button.dataset.taskId === task.id)?.focus();
+      }));
+      actions.append(pin);
       const move = document.createElement("select");
       move.setAttribute("aria-label", `Move ${project.key}-${task.number} to lane`);
       for (const destination of allLanes) {
@@ -1066,7 +1158,7 @@ async function closeTaskDetails() {
   setEditing(false);
   await refresh();
   [...document.querySelectorAll("#tasks .task-details-button")]
-    .concat([...document.querySelectorAll("#overview .dashboard-task")])
+    .concat([...document.querySelectorAll("#overview .dashboard-task, #pin-list .pin-open")])
     .find(button => button.dataset.taskId === taskId)?.focus();
 }
 
@@ -1215,6 +1307,30 @@ function renderCategories() {
         cancel.focus();
       });
       row.append(name, count, edit, remove);
+      if (kind === "module") {
+        const pin = document.createElement("button");
+        pin.type = "button";
+        pin.textContent = isPinned("module", item.id) ? "Unpin" : "Pin";
+        pin.setAttribute("aria-label", `${pin.textContent} module ${item.name}`);
+        pin.addEventListener("click", () => run(async () => {
+          categoriesError.hidden = true;
+          categoriesList.inert = categoriesClose.disabled = true;
+          let saved = false;
+          try {
+            await invoke(isPinned("module", item.id) ? "unpin_item" : "pin_item", { kind: "module", itemId: item.id });
+            saved = true;
+            await loadCategories();
+          } catch (reason) {
+            categoriesError.textContent = saved ? `Saved, but could not refresh: ${reason}` : String(reason);
+            categoriesError.hidden = false;
+            if (saved) categoriesRetry.hidden = false;
+          } finally {
+            categoriesList.inert = saved && !categoriesRetry.hidden;
+            categoriesClose.disabled = false;
+          }
+        }));
+        row.append(pin);
+      }
       section.append(row);
     }
     const add = document.createElement("button");
@@ -1257,14 +1373,16 @@ function closeCategoryEditor() {
 
 async function loadCategories() {
   const projectId = categoryProject.id;
-  const [labels, modules, tasks] = await Promise.all([
+  const [labels, modules, tasks, pins] = await Promise.all([
     invoke("labels", { projectId }),
     invoke("modules", { projectId }),
-    invoke("tasks", { projectId })
+    invoke("tasks", { projectId }),
+    invoke("pins", { projectId })
   ]);
   currentLabels = labels;
   currentModules = modules;
   currentTasks = tasks;
+  currentPins = pins;
   renderCategories();
   categoriesList.inert = false;
   categoriesRetry.hidden = true;

@@ -94,7 +94,8 @@ and due date, viewing task history, archiving and restoring work items, cross-pr
 for projects and work items (Ctrl+K), creating, editing and deleting labels and modules and
 assigning them to work items, board/list layouts, filters by type, priority, label and
 module, display options for the backlog and completed items, renaming and reordering
-lanes, changing what a lane counts as, deleting lanes with task reassignment, and refreshing
+lanes, changing what a lane counts as, deleting lanes with task reassignment, sidebar pins for
+work items and modules, and refreshing
 external changes. Notes do not yet have the Mac's live preview.
 It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
 the latest changes still need testing there. Windows has not been tested.

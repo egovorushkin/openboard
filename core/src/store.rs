@@ -528,7 +528,10 @@ impl ProjectStore {
     /// Pins a task, cycle, or module to the end of its project's pins. Pinning twice keeps one pin.
     pub fn pin_item(&self, kind: PinKind, item_id: String) -> Result<Pin, CoreError> {
         let mut connection = self.connection();
-        let transaction = connection.transaction()?;
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if kind == PinKind::Task && db::task(&transaction, &item_id)?.archived_at.is_some() {
+            return Err(CoreError::invalid("Archived work items cannot be pinned."));
+        }
         if let Some(pin) = db::pin_for_item(&transaction, kind, &item_id)? {
             return Ok(pin);
         }
@@ -549,7 +552,7 @@ impl ProjectStore {
     /// Moves a pin to `index` among its project's pins and returns them in the new order.
     pub fn move_pin(&self, id: String, index: u32) -> Result<Vec<Pin>, CoreError> {
         let mut connection = self.connection();
-        let transaction = connection.transaction()?;
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let all = db::pins(&transaction, None)?;
         let pin = all.iter().find(|pin| pin.id == id).cloned().ok_or_else(|| CoreError::not_found(&id))?;
         let mut order: Vec<String> = all
@@ -1821,6 +1824,9 @@ mod tests {
         );
 
         store.unpin_item(PinKind::Cycle, cycle.id.clone()).unwrap();
+        store.archive_task(task.id.clone()).unwrap();
+        assert!(store.pin_item(PinKind::Task, task.id.clone()).is_err());
+        store.restore_task(task.id.clone()).unwrap();
         store.delete_task(task.id.clone()).unwrap();
         assert_eq!(kinds(store.pins(project.id.clone()).unwrap()), [PinKind::Module]);
 
