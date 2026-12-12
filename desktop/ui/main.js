@@ -46,15 +46,32 @@ async function refresh() {
   work.hidden = !project;
   tasks.replaceChildren();
   if (!project) return;
-  for (const task of await invoke("tasks", { projectId: project.id })) {
-    const row = document.createElement("li");
-    const label = document.createElement("span");
-    label.textContent = `${project.key}-${task.number} · ${task.title} · ${task.status}`;
-    const edit = document.createElement("button");
-    edit.textContent = "Rename";
-    edit.addEventListener("click", () => editTask(row, project.id, task));
-    row.append(label, " ", edit);
-    tasks.append(row);
+  const [allLanes, allTasks] = await Promise.all([
+    invoke("lanes", { projectId: project.id }),
+    invoke("tasks", { projectId: project.id })
+  ]);
+  for (const lane of allLanes) {
+    const column = document.createElement("section");
+    column.className = "lane";
+    const title = document.createElement("h4");
+    const laneTasks = allTasks.filter(task => task.lane_id === lane.id);
+    title.textContent = `${lane.name}  ${laneTasks.length}`;
+    column.append(title);
+    for (const task of laneTasks) {
+      const row = document.createElement("article");
+      row.className = "task";
+      const id = document.createElement("span");
+      id.className = "task-id";
+      id.textContent = `${project.key}-${task.number}`;
+      const label = document.createElement("strong");
+      label.textContent = task.title;
+      const edit = document.createElement("button");
+      edit.textContent = "Rename";
+      edit.addEventListener("click", () => editTask(row, project.id, task));
+      row.append(id, label, edit);
+      column.append(row);
+    }
+    tasks.append(column);
   }
 }
 

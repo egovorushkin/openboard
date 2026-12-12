@@ -3,6 +3,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "projects",
             "tasks",
+            "lanes",
             "data_version",
             "create_project",
             "create_task",

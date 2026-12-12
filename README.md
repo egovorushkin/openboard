@@ -87,7 +87,8 @@ build output.
 ## Experimental Windows and Linux prototype
 
 The incomplete Tauri prototype in `desktop/` is separate from the native Mac app. It currently
-supports creating projects and work items, renaming work items, and refreshing external changes.
+supports creating projects and work items, displaying work items in lanes, renaming work items,
+and refreshing external changes.
 It is not a finished app or a release package. It has had a headless launch smoke test on Debian
 ARM64, but has not yet been tested on Windows or Omarchy.
 Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases

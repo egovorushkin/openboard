@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use openboard_core::{Project, ProjectStore, TaskItem, TaskStatus};
+use openboard_core::{Lane, Project, ProjectStore, TaskItem, TaskStatus};
 use tauri::State;
 
 type Store = Result<Arc<ProjectStore>, String>;
@@ -32,6 +32,13 @@ fn projects(state: State<'_, Store>) -> Result<Vec<Project>, String> {
 fn tasks(state: State<'_, Store>, project_id: String) -> Result<Vec<TaskItem>, String> {
     store(&state)?
         .tasks(project_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn lanes(state: State<'_, Store>, project_id: String) -> Result<Vec<Lane>, String> {
+    store(&state)?
+        .lanes(project_id)
         .map_err(|error| error.to_string())
 }
 
@@ -91,6 +98,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             projects,
             tasks,
+            lanes,
             data_version,
             create_project,
             create_task,

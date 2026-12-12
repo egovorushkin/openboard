@@ -10,25 +10,30 @@
 <body>
   <aside>
     <h1>OpenBoard</h1>
-    <p>Cross-platform prototype</p>
+    <p class="subtitle">Projects</p>
+    <nav id="projects" aria-label="Projects"></nav>
     <form id="project-form">
       <label for="project-name">New project</label>
       <input id="project-name" required>
       <button>Create project</button>
     </form>
-    <h2>Projects</h2>
-    <nav id="projects" aria-label="Projects"></nav>
   </aside>
   <main>
     <div id="error" role="alert" hidden></div>
-    <h2 id="heading">Select a project</h2>
+    <header class="page-header">
+      <h2 id="heading">Select a project</h2>
+      <span>Board</span>
+    </header>
     <section id="work" hidden>
-      <form id="task-form">
-        <label for="task-title">New work item</label>
-        <input id="task-title" required>
-        <button>Create work item</button>
-      </form>
-      <ul id="tasks"></ul>
+      <div class="board-header">
+        <h3>Board</h3>
+        <form id="task-form">
+          <label for="task-title">New work item</label>
+          <input id="task-title" required>
+          <button>Add work item</button>
+        </form>
+      </div>
+      <div id="tasks" class="board" aria-label="Board"></div>
     </section>
   </main>
 </body>

@@ -4,6 +4,7 @@
   "permissions": [
     "allow-projects",
     "allow-tasks",
+    "allow-lanes",
     "allow-data-version",
     "allow-create-project",
     "allow-create-task",
