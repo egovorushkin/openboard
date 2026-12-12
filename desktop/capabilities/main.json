@@ -9,6 +9,7 @@
     "allow-create-project",
     "allow-create-lane",
     "allow-rename-lane",
+    "allow-delete-lane",
     "allow-create-task",
     "allow-rename-task",
     "allow-move-task"

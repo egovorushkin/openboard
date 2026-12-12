@@ -23,7 +23,7 @@ const elements = Object.fromEntries(
     .map(id => [id, new Element()])
 );
 const project = { id: "p", name: "Project", key: "P" };
-const lanes = [{ id: "a", name: "To Do" }, { id: "b", name: "Custom" }];
+const lanes = [{ id: "a", name: "To Do", status: "todo" }, { id: "b", name: "Custom", status: "doing" }];
 const tasks = [
   { id: "1", lane_id: "a", title: "<unsafe>", number: 1 },
   { id: "2", lane_id: "b", title: "Second", number: 2 },
@@ -32,6 +32,8 @@ let moveError = false;
 let createError = false;
 let laneError = false;
 let renameLaneError = false;
+let deleteLaneError = false;
+let lastDelete;
 let lastCreate;
 let lastLane;
 let lastMove;
@@ -59,6 +61,19 @@ const context = vm.createContext({
       if (!lane) throw new Error("Lane not found");
       lane.name = args.name.trim();
       return lane;
+    }
+    if (command === "delete_lane") {
+      lastDelete = args;
+      if (deleteLaneError) throw new Error("Cannot delete lane");
+      const source = lanes.find(item => item.id === args.laneId);
+      const target = lanes.find(item => item.id === args.moveTasksTo);
+      if (!source || !target || source.status === "backlog" || source === target) throw new Error("Invalid lane");
+      tasks.filter(task => task.lane_id === source.id).forEach(task => {
+        task.lane_id = target.id;
+        task.status = target.status;
+      });
+      lanes.splice(lanes.indexOf(source), 1);
+      return;
     }
     if (command === "create_task") {
       lastCreate = args;
@@ -244,4 +259,40 @@ const context = vm.createContext({
   form.listeners.keydown({ key: "Escape", preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lanes[2].name, "In review");
+
+  lanes[0].status = "backlog";
+  lanes[0].name = "Backlog";
+  lanes[1].status = "todo";
+  await vm.runInContext("refresh()", context);
+  assert.equal(elements["#tasks"].children[0].children[0].children.length, 2);
+  assert.equal(header().children[2].attributes["aria-label"], "Delete In review lane");
+  header().children[2].listeners.click();
+  form = header().children[0];
+  assert.match(form.children[0].textContent, /Custom/);
+  form.children[2].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lanes.length, 3);
+  assert.equal(tasks.at(-1).lane_id, lanes[2].id);
+  header().children[2].listeners.click();
+  form = header().children[0];
+  deleteLaneError = true;
+  form.listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#error"].textContent, /Cannot delete lane/);
+  assert.equal(lanes.length, 3);
+  assert.equal(tasks.at(-1).lane_id, lanes[2].id);
+  deleteLaneError = false;
+  form.listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lastDelete.laneId, "lane-2");
+  assert.equal(lastDelete.moveTasksTo, "b");
+  assert.equal(lanes.length, 2);
+  assert.equal(tasks.at(-1).lane_id, "b");
+  assert.equal(tasks.at(-1).status, "todo");
+  elements["#tasks"].children[1].children[0].children[2].listeners.click();
+  form = elements["#tasks"].children[1].children[0].children[0];
+  assert.match(form.children[0].textContent, /Backlog/);
+  form.listeners.keydown({ key: "Escape", preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lanes.length, 2);
 })().catch(error => { console.error(error); process.exitCode = 1; });

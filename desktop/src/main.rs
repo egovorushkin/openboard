@@ -71,6 +71,17 @@ fn rename_lane(state: State<'_, Store>, lane_id: String, name: String) -> Result
 }
 
 #[tauri::command]
+fn delete_lane(
+    state: State<'_, Store>,
+    lane_id: String,
+    move_tasks_to: String,
+) -> Result<(), String> {
+    store(&state)?
+        .delete_lane(lane_id, move_tasks_to)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn create_task(
     state: State<'_, Store>,
     project_id: String,
@@ -143,6 +154,7 @@ fn main() {
             create_project,
             create_lane,
             rename_lane,
+            delete_lane,
             create_task,
             rename_task,
             move_task

@@ -317,19 +317,19 @@ impl ProjectStore {
     /// Deletes a board lane after moving its tasks to the end of `move_tasks_to`.
     pub fn delete_lane(&self, id: String, move_tasks_to: String) -> Result<(), CoreError> {
         let mut connection = self.connection();
-        let lane = db::lane(&connection, &id)?;
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let lane = db::lane(&transaction, &id)?;
         if lane.status == TaskStatus::Backlog {
             return Err(CoreError::invalid("The backlog can't be deleted."));
         }
-        let target = db::lane(&connection, &move_tasks_to)?;
+        let target = db::lane(&transaction, &move_tasks_to)?;
         if target.id == lane.id || target.project_id != lane.project_id {
             return Err(CoreError::invalid("Choose another lane in the same project for its tasks."));
         }
-        let moving = db::task_ids_in_lane(&connection, &lane.id)?;
+        let moving = db::task_ids_in_lane(&transaction, &lane.id)?;
         let order: Vec<String> =
-            db::task_ids_in_lane(&connection, &target.id)?.into_iter().chain(moving.clone()).collect();
+            db::task_ids_in_lane(&transaction, &target.id)?.into_iter().chain(moving.clone()).collect();
 
-        let transaction = connection.transaction()?;
         for task_id in &moving {
             let task = db::task(&transaction, task_id)?;
             let moved = TaskItem { lane_id: target.id.clone(), ..task }.with_status(target.status);
@@ -949,16 +949,61 @@ mod tests {
         let todo = lane(&store, &project, TaskStatus::Todo);
         let doing = lane(&store, &project, TaskStatus::Doing);
         store.create_task(todo.id.clone(), "Planned".into(), true).unwrap();
-        store.create_task(doing.id.clone(), "Started".into(), true).unwrap();
+        let started = store.create_task(doing.id.clone(), "Started".into(), true).unwrap();
+        let archived = store.create_task(doing.id.clone(), "Archived".into(), false).unwrap();
+        store.archive_task(archived.id.clone()).unwrap();
+        let other = store.create_project("Other".into()).unwrap();
+        let other_lane = lane(&store, &other, TaskStatus::Todo);
+        assert!(store.delete_lane(doing.id.clone(), other_lane.id).is_err());
+        assert_eq!(titles_in(&store, &doing), ["Started"]);
 
         store.delete_lane(doing.id.clone(), todo.id.clone()).unwrap();
 
         assert_eq!(titles_in(&store, &todo), ["Planned", "Started"]);
         assert!(store.tasks(project.id.clone()).unwrap().iter().all(|t| t.status == TaskStatus::Todo));
+        assert_eq!(store.archived_tasks(project.id.clone()).unwrap()[0].lane_id, todo.id);
+        assert_eq!(store.task_history(started.id).unwrap()[0].field, "status");
         assert_eq!(lane_names(&store, &project), ["Backlog", "To Do", "Done"]);
         let backlog = lane(&store, &project, TaskStatus::Backlog);
         assert!(matches!(store.delete_lane(backlog.id.clone(), todo.id.clone()), Err(CoreError::InvalidInput { .. })));
         assert!(matches!(store.delete_lane(todo.id.clone(), todo.id), Err(CoreError::InvalidInput { .. })));
+    }
+
+    #[test]
+    fn deleting_a_lane_preserves_a_concurrent_task_move() {
+        let dir = std::env::temp_dir().join(format!("openboard-lane-test-{}", db::new_id()));
+        let path = dir.join("store.sqlite").to_string_lossy().into_owned();
+        let writer = ProjectStore::open(path.clone()).unwrap();
+        let deleter = ProjectStore::open(path).unwrap();
+        let project = writer.create_project("Website".into()).unwrap();
+        let todo = lane(&writer, &project, TaskStatus::Todo);
+        let doing = lane(&writer, &project, TaskStatus::Doing);
+        let task = writer.create_task(todo.id.clone(), "Concurrent".into(), false).unwrap();
+
+        let mut connection = writer.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+        db::upsert_task(&transaction, &TaskItem { lane_id: doing.id.clone(), ..task }).unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (finished_tx, finished_rx) = std::sync::mpsc::channel();
+        let source = doing.id.clone();
+        let target = todo.id.clone();
+        let thread = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            finished_tx.send(deleter.delete_lane(source, target)).unwrap();
+        });
+        started_rx.recv().unwrap();
+        assert!(matches!(
+            finished_rx.recv_timeout(std::time::Duration::from_millis(250)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
+        transaction.commit().unwrap();
+        drop(connection);
+        finished_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap();
+        thread.join().unwrap();
+
+        assert_eq!(titles_in(&writer, &todo), ["Concurrent"]);
+        drop(writer);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

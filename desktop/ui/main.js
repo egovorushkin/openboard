@@ -69,6 +69,7 @@ async function refresh() {
     invoke("lanes", { projectId: project.id }),
     invoke("tasks", { projectId: project.id })
   ]);
+  const boardLanes = allLanes.filter(lane => lane.status !== "backlog");
   for (const lane of allLanes) {
     const column = document.createElement("section");
     column.className = "lane";
@@ -84,8 +85,24 @@ async function refresh() {
     rename.dataset.laneId = lane.id;
     rename.textContent = "Rename";
     rename.setAttribute("aria-label", `Rename ${lane.name} lane`);
-    rename.addEventListener("click", () => renameLane(header, title, rename, lane));
-    header.append(title, rename);
+    const buttons = [rename];
+    if (lane.status !== "backlog") {
+      const index = boardLanes.findIndex(item => item.id === lane.id);
+      const target = boardLanes[index - 1] || boardLanes[index + 1] ||
+        allLanes.find(item => item.status === "backlog");
+      if (target) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "lane-delete";
+        remove.dataset.laneId = lane.id;
+        remove.textContent = "Delete";
+        remove.setAttribute("aria-label", `Delete ${lane.name} lane`);
+        remove.addEventListener("click", () => deleteLane(column, header, title, buttons, lane, target));
+        buttons.push(remove);
+      }
+    }
+    rename.addEventListener("click", () => renameLane(header, title, buttons, lane));
+    header.append(title, ...buttons);
     column.append(header);
     for (const task of laneTasks) {
       const row = document.createElement("article");
@@ -209,9 +226,10 @@ async function refresh() {
   tasks.append(creation);
 }
 
-function renameLane(header, title, rename, lane) {
+function renameLane(header, title, buttons, lane) {
   if (busy || editing || drag) return;
   setEditing(true);
+  const rename = buttons[0];
   const form = document.createElement("form");
   form.className = "lane-rename-form";
   const input = document.createElement("input");
@@ -225,8 +243,8 @@ function renameLane(header, title, rename, lane) {
   cancel.textContent = "Cancel";
   const close = async () => {
     setEditing(false);
-    rename.disabled = false;
-    header.replaceChildren(title, rename);
+    for (const button of buttons) button.disabled = false;
+    header.replaceChildren(title, ...buttons);
     rename.focus();
     await refresh();
     [...document.querySelectorAll("#tasks .lane-rename")]
@@ -255,6 +273,56 @@ function renameLane(header, title, rename, lane) {
   form.append(input, save, cancel);
   header.replaceChildren(form);
   input.focus();
+}
+
+function deleteLane(column, header, title, buttons, lane, target) {
+  if (busy || editing || drag) return;
+  setEditing(true);
+  const form = document.createElement("form");
+  form.className = "lane-delete-form";
+  const message = document.createElement("p");
+  message.textContent = `Delete "${lane.name}"? Its tasks move to "${target.name}" and take that lane's status. This cannot be undone.`;
+  const confirm = document.createElement("button");
+  confirm.textContent = "Delete lane";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Cancel";
+  const close = async () => {
+    setEditing(false);
+    for (const button of buttons) button.disabled = false;
+    header.replaceChildren(title, ...buttons);
+    buttons[1].focus();
+    await refresh();
+    [...document.querySelectorAll("#tasks .lane-delete")]
+      .find(button => button.dataset.laneId === lane.id)?.focus();
+  };
+  cancel.addEventListener("click", () => run(close));
+  form.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      run(close);
+    }
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    run(async () => {
+      confirm.disabled = cancel.disabled = true;
+      try {
+        await invoke("delete_lane", { laneId: lane.id, moveTasksTo: target.id });
+      } finally {
+        confirm.disabled = cancel.disabled = false;
+        cancel.focus();
+      }
+      setEditing(false);
+      column.remove();
+      await refresh();
+      [...document.querySelectorAll("#tasks .lane-rename")]
+        .find(button => button.dataset.laneId === target.id)?.focus();
+    });
+  });
+  form.append(message, confirm, cancel);
+  header.replaceChildren(form);
+  cancel.focus();
 }
 
 function addBoardLane(container, add, projectId) {

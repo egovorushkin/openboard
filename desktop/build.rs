@@ -8,6 +8,7 @@ fn main() {
             "create_project",
             "create_lane",
             "rename_lane",
+            "delete_lane",
             "create_task",
             "rename_task",
             "move_task",
