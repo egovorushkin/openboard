@@ -103,6 +103,13 @@ for all data or one project with a native Save As dialog, plus merge and replace
 a native Open dialog. Replace asks for confirmation; cancelling either dialog changes nothing.
 Appearance (System, Light or Dark), card density and visible card properties are saved locally.
 Per-project sidebar appearance can override the app appearance.
+The desktop layout follows the Mac app's inset page, compact toolbar and minimal board cards.
+Filters and display settings live in toolbar menus; each card's options include Rename, Pin and
+Move to lane. Click its title to open details. List mode uses flat rows with separators.
+Work items open in a right-hand inspector with Details/History tabs and an expandable editor.
+Save commits edits; Cancel, Close and Escape discard them. You can select another card while
+the inspector is unchanged; pending edits must be saved or cancelled before switching.
+Dedicated Labels/Modules pages still differ from macOS.
 It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
 the latest changes still need testing there. Windows has not been tested.
 Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases

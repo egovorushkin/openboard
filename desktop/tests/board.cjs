@@ -7,6 +7,7 @@ class Element {
   constructor() {
     this.children = []; this.attributes = {}; this.listeners = {}; this.dataset = {};
     this.style = { setProperty(name, value) { this[name] = value; } };
+    this.classList = { contains: name => (this.className || "").split(" ").includes(name) };
   }
   get textContent() { return this._textContent ?? this.children.map(child => child.textContent).join(""); }
   set textContent(value) { this._textContent = value; }
@@ -18,10 +19,11 @@ class Element {
   addEventListener(name, callback) { this.listeners[name] = callback; }
   contains(element) { return this === element || this.children.some(child => child.contains(element)); }
   cloneNode() { return new Element(); }
-  getBoundingClientRect() { return { left: 10, top: 20, width: 200, height: 100 }; }
+  getBoundingClientRect() { return { left: 10, top: 20, bottom: 120, width: 200, height: 100 }; }
   remove() { this.removed = true; }
-  showModal() { this.open = true; }
-  close() { this.open = false; }
+  showModal() { this.open = true; this.modal = true; }
+  show() { this.open = true; this.modal = false; }
+  close() { this.open = false; this.modal = false; }
   get firstElementChild() { return this.children[0] || null; }
   click() { this.listeners.click?.(); }
   setPointerCapture(id) { this.captured = id; }
@@ -32,8 +34,8 @@ class Element {
 
 const elements = Object.fromEntries(
   ["#sidebar", "#sidebar-toggle", "#sidebar-resize", "#projects-toggle", "#pins-toggle",
-    "#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#error", "#project-form",
-    "#project-name", "#project-key", "#project-icon", "#project-key-preview", "#project-cancel", "#task-form", "#task-title",
+    "#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#view-controls", "#error", "#project-form",
+    "#project-name", "#project-key", "#project-icon", "#project-key-preview", "#project-cancel", "#project-create", "#task-create", "#task-form", "#task-title",
     "#pinned", "#pin-list",
     "#home-open", "#home", "#overview", "#project-tabs", "#overview-open", "#board-open",
     "#manage-projects", "#projects-dialog", "#projects-error", "#projects-list", "#projects-actions", "#projects-retry",
@@ -43,7 +45,7 @@ const elements = Object.fromEntries(
     "#theme-color-1", "#theme-color-2", "#theme-color-3", "#theme-color-label-1", "#theme-color-label-2", "#theme-color-label-3",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
     "#details-notes", "#details-notes-preview", "#details-kind", "#details-priority", "#details-due", "#details-module", "#details-labels", "#details-cancel", "#details-save",
-    "#details-archive", "#details-history", "#history-content", "#archive-open", "#archive-dialog",
+    "#details-archive", "#details-history", "#details-tab", "#history-tab", "#details-expand", "#details-close", "#details-meta", "#history-content", "#archive-open", "#archive-dialog",
     "#archive-heading", "#archive-error", "#archive-list", "#archive-refresh", "#archive-close",
     "#search-open", "#search-dialog", "#search-query", "#search-status", "#search-results", "#search-close",
     "#view-layout", "#app-appearance", "#card-density", "#card-id", "#card-priority", "#card-due", "#card-labels", "#card-module",
@@ -92,6 +94,7 @@ let reorderError = false;
 let statusError = false;
 let detailsError = false;
 let historyError = false;
+let historyWait;
 let archiveError = false;
 let archiveListError = false;
 let restoreError = false;
@@ -120,8 +123,10 @@ let lastImport;
 let transferCancelled = false;
 let transferError = false;
 const documentListeners = {};
+const windowListeners = {};
 const context = vm.createContext({
-  window: { localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, value) },
+  window: { innerWidth: 1200, innerHeight: 800, addEventListener: (name, callback) => { windowListeners[name] = callback; },
+    localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, value) },
     confirm: () => true,
     __TAURI__: { core: { invoke: async (command, args) => {
     if (command === "projects") return allProjects.filter(item => !item.archived);
@@ -214,6 +219,7 @@ const context = vm.createContext({
       return tasks.filter(task => task.archived_at);
     }
     if (command === "task_history") {
+      if (historyWait) await historyWait;
       if (historyError) throw new Error("Cannot load history");
       return [{ field: "title", at: 0, old_value: "<unsafe>", new_value: "Changed" }];
     }
@@ -307,7 +313,10 @@ const context = vm.createContext({
     body: { style: {}, append: element => { preview = element; } },
     addEventListener: (name, callback) => { documentListeners[name] = callback; },
     querySelector: id => elements[id],
-    querySelectorAll: () => [],
+    querySelectorAll: selector => selector === "#tasks .task-title"
+      ? elements["#tasks"].children.flatMap(lane => lane.children).flatMap(row => row.children)
+        .filter(element => element.classList.contains("task-title"))
+      : [],
     createElement: () => new Element(),
     createTextNode: text => Object.assign(new Element(), { textContent: text }),
     elementFromPoint: () => dropTarget,
@@ -380,7 +389,39 @@ const context = vm.createContext({
   assert.equal(first.children[1].children[1].textContent, "<unsafe>");
   assert.equal(second.children[0].children[0].textContent, "Custom  1");
   assert.equal(second.children[1].children[1].textContent, "Second");
-  const move = first.children[1].children[3];
+  const taskActions = row => row.children[2].children[1].children[0];
+  const taskMove = row => row.children[2].children[1].children[1].children[0];
+  const cardMenu = first.children[1].children[2];
+  const [cardTrigger, cardPanel] = cardMenu.children;
+  assert.equal(cardPanel.hidden, true);
+  cardTrigger.listeners.click();
+  assert.equal(cardPanel.hidden, false);
+  assert.equal(cardTrigger.getAttribute("aria-expanded"), "true");
+  assert.equal(cardPanel.style.top, "124px");
+  const [laneTrigger, lanePanel] = first.children[0].children[1].children;
+  laneTrigger.listeners.click();
+  assert.equal(cardPanel.hidden, true);
+  assert.equal(lanePanel.hidden, false);
+  cardTrigger.listeners.click();
+  assert.equal(lanePanel.hidden, true);
+  documentListeners.keydown({ key: "Escape", preventDefault() {} });
+  assert.equal(cardPanel.hidden, true);
+  assert.equal(cardTrigger.focused, true);
+  cardTrigger.listeners.click();
+  documentListeners.pointerdown({ target: new Element() });
+  assert.equal(cardPanel.hidden, true);
+  cardTrigger.listeners.click();
+  windowListeners.resize();
+  assert.equal(cardPanel.hidden, true);
+  context.window.innerWidth = 150;
+  context.window.innerHeight = 180;
+  cardTrigger.listeners.click();
+  assert.equal(cardPanel.style.left, "8px");
+  assert.equal(cardPanel.style.top, "8px");
+  cardTrigger.listeners.click();
+  context.window.innerWidth = 1200;
+  context.window.innerHeight = 800;
+  const move = taskMove(first.children[1]);
   assert.equal(move.attributes["aria-label"], "Move P-1 to lane");
   move.value = "b";
   move.listeners.change();
@@ -388,7 +429,7 @@ const context = vm.createContext({
   assert.equal(tasks[0].lane_id, "b");
   const updated = elements["#tasks"].children[1];
   assert.equal(updated.children[0].children[0].textContent, "Custom  2");
-  const retry = updated.children[1].children[3];
+  const retry = taskMove(updated.children[1]);
   moveError = true;
   retry.value = "a";
   retry.listeners.change();
@@ -421,6 +462,29 @@ const context = vm.createContext({
   assert.equal(preview.removed, true);
   assert.equal(tasks[0].lane_id, "a");
   assert.equal(lastMove.index, 0);
+  const titleDragRow = elements["#tasks"].children[0].children[1];
+  const titleDragButton = titleDragRow.children[1];
+  titleDragRow.listeners.pointerdown({
+    button: 0, pointerId: 3, clientX: 30, clientY: 40,
+    target: { closest: () => titleDragButton }, preventDefault() {},
+  });
+  assert.equal(titleDragButton.hasPointerCapture(3), true);
+  titleDragRow.listeners.pointermove({ pointerId: 3, clientX: 90, clientY: 100 });
+  dropTarget = null;
+  titleDragRow.listeners.pointerup({ pointerId: 3, clientX: 90, clientY: 100 });
+  let preventedDragClick = false;
+  titleDragRow.listeners.click({
+    preventDefault() { preventedDragClick = true; }, stopPropagation() {},
+  });
+  assert.equal(preventedDragClick, true);
+  assert.equal(titleDragButton.hasPointerCapture(3), false);
+  titleDragRow.listeners.pointerdown({
+    button: 0, pointerId: 4, clientX: 30, clientY: 40,
+    target: { closest: () => titleDragButton }, preventDefault() {},
+  });
+  titleDragRow.listeners.pointermove({ pointerId: 4, clientX: 90, clientY: 100 });
+  documentListeners.keydown({ key: "Escape", preventDefault() {} });
+  titleDragRow.listeners.click({ preventDefault() { throw new Error("Cancelled drag blocked a click"); } });
 
   const addFor = index => elements["#tasks"].children[index].children.at(-1).children[0];
   assert.equal(addFor(1).attributes["aria-label"], "Add work item to Custom");
@@ -478,6 +542,7 @@ const context = vm.createContext({
   assert.equal(lastLane.projectId, "p");
   assert.equal(lastLane.name, "Review");
   assert.equal(elements["#tasks"].children[2].children[0].children[0].textContent, "Review  0");
+  assert.equal(elements["#tasks"].children[2].children[1].className, "lane-empty");
   addFor(2).listeners.click();
   form = elements["#tasks"].children[2].children.at(-1).children[0];
   form.children[0].value = "Review item";
@@ -618,14 +683,36 @@ const context = vm.createContext({
   assert.equal(tasks.at(-1).status, "doing");
 
   const taskRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
-  taskRow.children[2].children[1].listeners.click();
+  taskRow.children[1].listeners.click();
   assert.equal(elements["#task-details"].open, true);
+  assert.equal(elements["#task-details"].modal, false);
+  assert.equal(elements["#details-heading"].textContent, "P-1");
+  const otherTaskRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "2");
+  let finishHistory;
+  historyWait = new Promise(resolve => { finishHistory = resolve; });
+  elements["#history-tab"].listeners.click();
+  assert.equal(elements["#details-form"].hidden, true);
+  otherTaskRow.children[1].listeners.click();
+  assert.equal(elements["#details-heading"].textContent, "P-2");
+  assert.equal(elements["#details-form"].hidden, false);
+  finishHistory();
+  await new Promise(resolve => setImmediate(resolve));
+  historyWait = null;
+  assert.equal(elements["#history-content"].children.length, 0);
+  assert.equal(elements["#history-content"].textContent, "");
+  taskRow.children[1].listeners.click();
   assert.equal(elements["#details-heading"].textContent, "P-1");
   const detailsPoll = versionCalls;
   poll();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(versionCalls, detailsPoll);
   elements["#details-title"].value = "Changed";
+  taskRow.children[1].listeners.click();
+  assert.equal(elements["#details-title"].value, "Changed");
+  otherTaskRow.children[1].listeners.click();
+  assert.equal(elements["#details-heading"].textContent, "P-1");
+  assert.equal(elements["#details-title"].value, "Changed");
+  assert.match(elements["#details-error"].textContent, /Save or cancel/);
   elements["#details-notes"].value = "# Notes\n\n- item";
   elements["#details-notes"].listeners.input();
   elements["#details-notes"].listeners.blur();
@@ -635,6 +722,20 @@ const context = vm.createContext({
   elements["#details-kind"].value = "bug";
   elements["#details-priority"].value = "high";
   elements["#details-due"].value = "2026-12-15";
+  elements["#details-tab"].listeners.keydown({ key: "ArrowRight", preventDefault() {} });
+  assert.equal(elements["#history-tab"].getAttribute("aria-selected"), "true");
+  elements["#history-tab"].listeners.keydown({ key: "ArrowLeft", preventDefault() {} });
+  assert.equal(elements["#details-form"].hidden, false);
+  assert.equal(elements["#details-title"].value, "Changed");
+  assert.equal(elements["#details-notes"].value, "# Notes\n\n- item");
+  elements["#details-expand"].listeners.click();
+  assert.equal(elements["#task-details"].modal, true);
+  assert.equal(elements["#task-details"].dataset.expanded, "true");
+  assert.equal(elements["#details-notes"].value, "# Notes\n\n- item");
+  elements["#details-expand"].listeners.click();
+  assert.equal(elements["#task-details"].modal, false);
+  assert.equal(elements["#task-details"].dataset.expanded, undefined);
+  assert.equal(elements["#details-kind"].value, "bug");
   detailsError = true;
   elements["#details-form"].listeners.submit({ preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
@@ -658,22 +759,33 @@ const context = vm.createContext({
   assert.equal(tasks[0].kind, "bug");
   assert.equal(tasks[0].priority, "high");
   const savedRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
-  savedRow.children[2].children[1].listeners.click();
+  taskActions(savedRow).children[1].listeners.click();
   elements["#details-title"].value = "Discarded";
   documentListeners.keydown({ key: "Escape", preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#task-details"].open, false);
   assert.equal(tasks[0].title, "Changed");
+  const closeRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
+  closeRow.children[1].listeners.click();
+  elements["#details-title"].value = "Discarded by close";
+  elements["#app-appearance"].value = "dark";
+  elements["#app-appearance"].listeners.change();
+  elements["#details-close"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#task-details"].open, false);
+  assert.equal(tasks[0].title, "Changed");
+  assert.equal(JSON.parse(preferences.get("openboard.display")).appearance, "dark");
+  const focusedRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
+  assert.equal(focusedRow.children[1].focused, true);
 
   const savedAgain = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
-  savedAgain.children[2].children[1].listeners.click();
-  elements["#details-history"].open = true;
+  taskActions(savedAgain).children[1].listeners.click();
   historyError = true;
-  elements["#details-history"].listeners.toggle();
+  elements["#history-tab"].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.match(elements["#history-content"].textContent, /Cannot load history/);
   historyError = false;
-  elements["#details-history"].listeners.toggle();
+  elements["#history-tab"].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   const change = elements["#history-content"].children[0].children[0];
   assert.equal(change.children[0].textContent, "title");
@@ -786,6 +898,25 @@ const context = vm.createContext({
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#search-dialog"].open, false);
   assert.equal(elements["#heading"].textContent, "Other");
+
+  searchHandler = async () => [[], [], [], allProjects];
+  for (const [command, disclosure, input] of [
+    ["New Project", "#project-create", "#project-name"],
+    ["New Work Item", "#task-create", "#task-title"]
+  ]) {
+    elements[disclosure].open = false;
+    elements[input].focused = false;
+    elements["#search-open"].listeners.click();
+    query(command);
+    searchTimer();
+    await new Promise(resolve => setImmediate(resolve));
+    elements["#search-results"].children.find(item => item.children[0].textContent === command).listeners.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(elements["#search-dialog"].open, false);
+    assert.equal(elements[disclosure].open, true);
+    assert.equal(elements[input].focused, true);
+    elements[disclosure].open = false;
+  }
 
   await vm.runInContext("selectedProject = 'p'; refresh()", context);
   searchHandler = async () => [[], [found], [], allProjects];
@@ -1005,7 +1136,7 @@ const context = vm.createContext({
   elements["#categories-close"].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   const rowForAssignment = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
-  rowForAssignment.children[2].children[1].listeners.click();
+  taskActions(rowForAssignment).children[1].listeners.click();
   assert.equal(elements["#task-details"].open, true);
   elements["#details-module"].value = "other-module";
   const labelControls = elements["#details-labels"].children.slice(1).map(label => label.children[0]);
@@ -1018,7 +1149,7 @@ const context = vm.createContext({
   assert.deepEqual(Array.from(lastDetails.draft.label_ids).sort(), ["label", "new-create_label"]);
   assert.equal(tasks[0].module_id, "other-module");
   const assignmentRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
-  const chips = assignmentRow.children[4].children;
+  const chips = assignmentRow.children[3].children;
   assert.deepEqual(chips.map(chip => chip.textContent), ["User Experience", "Release", "Later"]);
   assert.equal(chips[1].className, "label-chip color-red");
   elements["#app-appearance"].value = "light";
@@ -1034,7 +1165,7 @@ const context = vm.createContext({
   assert.equal(context.document.body.style.colorScheme, "light");
   assert.equal(elements["#tasks"].dataset.density, "compact");
   assert.equal(displayRow.children[0].hidden, true);
-  assert.deepEqual(displayRow.children[4].children.map(chip => chip.textContent), ["Priority: high", "Due: 2026-12-15"]);
+  assert.deepEqual(displayRow.children[3].children.map(chip => chip.textContent), ["Priority: high", "Due: 2026-12-15"]);
   elements["#app-appearance"].value = "dark";
   elements["#card-density"].value = "comfortable";
   vm.runInContext("loadDisplayPreferences()", context);
@@ -1211,7 +1342,7 @@ const context = vm.createContext({
   assert.equal(elements["#work"].hidden, false);
   assert.equal(elements["#filter-label"].value, "label");
   const taskForPin = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
-  taskForPin.children[2].children[2].listeners.click();
+  taskActions(taskForPin).children[2].listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements["#pinned"].hidden, false);
   assert.match(elements["#pin-list"].children[0].children[0].textContent, /NEW-1/);

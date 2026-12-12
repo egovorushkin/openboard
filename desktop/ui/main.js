@@ -14,6 +14,8 @@ const heading = document.querySelector("#heading");
 const layoutHeading = document.querySelector("#layout-heading");
 const workHeading = document.querySelector("#work-heading");
 const work = document.querySelector("#work");
+const viewControls = document.querySelector("#view-controls");
+const toolbarMenus = [...document.querySelectorAll(".toolbar-menu")];
 const homeOpen = document.querySelector("#home-open");
 const home = document.querySelector("#home");
 const overview = document.querySelector("#overview");
@@ -22,6 +24,7 @@ const overviewOpen = document.querySelector("#overview-open");
 const boardOpen = document.querySelector("#board-open");
 const error = document.querySelector("#error");
 const projectForm = document.querySelector("#project-form");
+const projectCreate = document.querySelector("#project-create");
 const projectName = document.querySelector("#project-name");
 const projectKey = document.querySelector("#project-key");
 const projectIcon = document.querySelector("#project-icon");
@@ -50,6 +53,7 @@ const themeColors = [1, 2, 3].map(index => document.querySelector(`#theme-color-
 const themeColorLabels = [1, 2, 3].map(index => document.querySelector(`#theme-color-label-${index}`));
 const projectEditCancel = document.querySelector("#project-edit-cancel");
 const taskForm = document.querySelector("#task-form");
+const taskCreate = document.querySelector("#task-create");
 const viewLayout = document.querySelector("#view-layout");
 const appAppearance = document.querySelector("#app-appearance");
 const cardDensity = document.querySelector("#card-density");
@@ -85,6 +89,11 @@ const detailsCancel = document.querySelector("#details-cancel");
 const detailsSave = document.querySelector("#details-save");
 const detailsArchive = document.querySelector("#details-archive");
 const detailsHistory = document.querySelector("#details-history");
+const detailsTab = document.querySelector("#details-tab");
+const historyTab = document.querySelector("#history-tab");
+const detailsExpand = document.querySelector("#details-expand");
+const detailsClose = document.querySelector("#details-close");
+const detailsMeta = document.querySelector("#details-meta");
 const historyContent = document.querySelector("#history-content");
 const archiveOpen = document.querySelector("#archive-open");
 const archiveDialog = document.querySelector("#archive-dialog");
@@ -109,7 +118,7 @@ const categoryColorLabel = document.querySelector("#category-color-label");
 const categoryDescription = document.querySelector("#category-description");
 const categoryDescriptionLabel = document.querySelector("#category-description-label");
 const categoryCancel = document.querySelector("#category-cancel");
-const detailsControls = [detailsTitle, detailsNotes, detailsKind, detailsPriority, detailsDue, detailsModule, detailsLabels, detailsSave, detailsCancel, detailsArchive];
+const detailsControls = [detailsTitle, detailsNotes, detailsKind, detailsPriority, detailsDue, detailsModule, detailsLabels, detailsSave, detailsCancel, detailsArchive, detailsTab, historyTab, detailsExpand, detailsClose];
 const labelColors = ["indigo", "blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "gray"];
 const LAST_POSITION = 0xffffffff;
 let selectedProject = null;
@@ -201,7 +210,7 @@ function saveDisplayPreferences() {
 
 function showSidebar(visible) {
   sidebar.hidden = !visible;
-  sidebarToggle.textContent = visible ? "Hide sidebar" : "Show sidebar";
+  sidebarToggle.setAttribute("aria-label", visible ? "Hide sidebar" : "Show sidebar");
   sidebarToggle.setAttribute("aria-expanded", String(visible));
 }
 
@@ -302,13 +311,40 @@ function closeMenu(restoreFocus = false) {
   if (restoreFocus) trigger.focus();
 }
 
-function finishDrag() {
+function toggleMenu(container, trigger, panel) {
+  if (busy || editing || drag) return;
+  if (openMenu?.trigger === trigger) {
+    closeMenu();
+    return;
+  }
+  closeMenu();
+  for (const menu of toolbarMenus) menu.open = false;
+  panel.hidden = false;
+  trigger.setAttribute("aria-expanded", "true");
+  const anchor = trigger.getBoundingClientRect();
+  const bounds = panel.getBoundingClientRect();
+  panel.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - bounds.width - 8))}px`;
+  panel.style.top = `${Math.max(8, anchor.bottom + bounds.height + 8 <= window.innerHeight
+    ? anchor.bottom + 4 : anchor.top - bounds.height - 4)}px`;
+  openMenu = { container, trigger, panel };
+}
+
+for (const menu of toolbarMenus) {
+  menu.addEventListener("toggle", () => {
+    if (!menu.open) return;
+    closeMenu();
+    for (const other of toolbarMenus) if (other !== menu) other.open = false;
+  });
+}
+
+function finishDrag(cancelled = false) {
   const previous = drag;
   drag = null;
   if (!previous) return;
+  if (cancelled) previous.cancelClick();
   previous.preview?.remove();
-  if (previous.row.hasPointerCapture(previous.pointerId)) {
-    previous.row.releasePointerCapture(previous.pointerId);
+  if (previous.handle.hasPointerCapture(previous.pointerId)) {
+    previous.handle.releasePointerCapture(previous.pointerId);
   }
   Promise.resolve().then(() => {
     if (pendingViewUpdate && !busy && !editing && !drag) run(updateView);
@@ -334,10 +370,16 @@ document.addEventListener("keydown", event => {
     if (!busy) closeSearch();
   } else if (event.key === "Escape" && drag) {
     event.preventDefault();
-    finishDrag();
+    finishDrag(true);
   } else if (event.key === "Escape" && openMenu) {
     event.preventDefault();
     closeMenu(true);
+  } else if (event.key === "Escape" && toolbarMenus.some(menu => menu.open)) {
+    event.preventDefault();
+    for (const menu of toolbarMenus.filter(menu => menu.open)) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    }
   } else if (event.key === "Escape" && detailsTask) {
     event.preventDefault();
     if (!busy) run(closeTaskDetails);
@@ -362,8 +404,14 @@ document.addEventListener("keydown", event => {
 for (const name of ["pointerdown", "focusin"]) {
   document.addEventListener(name, event => {
     if (openMenu && !openMenu.container.contains(event.target)) closeMenu();
+    for (const menu of toolbarMenus) if (!menu.contains(event.target)) menu.open = false;
   });
 }
+
+document.addEventListener("scroll", event => {
+  if (openMenu && !openMenu.panel.contains(event.target)) closeMenu();
+}, true);
+window.addEventListener("resize", () => closeMenu());
 
 function showError(message) {
   error.textContent = String(message);
@@ -372,8 +420,13 @@ function showError(message) {
 
 function setEditing(value) {
   editing = value;
+  for (const menu of toolbarMenus) {
+    if (value) menu.open = false;
+    menu.inert = value;
+  }
   for (const element of document.querySelectorAll("nav button, #pin-list button, #sidebar-toggle, #projects-toggle, #pins-toggle, #home-open, #manage-projects, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #home button, #overview button, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
     if (value) {
+      if (detailsTask && element.classList.contains("task-title")) continue;
       disabledBeforeEditing.set(element, element.disabled);
       element.disabled = true;
     } else if (disabledBeforeEditing.has(element)) {
@@ -875,6 +928,7 @@ projectEditor.addEventListener("submit", event => {
 });
 
 async function refresh() {
+  closeMenu();
   applyDisplayPreferences();
   const allProjects = await invoke("projects");
   if (selectedProject && !allProjects.some(project => project.id === selectedProject)) {
@@ -904,6 +958,8 @@ async function refresh() {
   projectTabs.hidden = !project;
   overview.hidden = !project || selectedPage !== "overview";
   work.hidden = !project || selectedPage !== "board";
+  viewControls.hidden = work.hidden;
+  if (work.hidden) for (const menu of toolbarMenus) menu.open = false;
   overviewOpen.setAttribute("aria-current", String(selectedPage === "overview"));
   boardOpen.setAttribute("aria-current", String(selectedPage === "board"));
   layoutHeading.hidden = !project || selectedPage !== "board";
@@ -951,11 +1007,16 @@ async function refresh() {
     const column = document.createElement("section");
     column.className = "lane";
     column.dataset.laneId = lane.id;
+    column.dataset.status = lane.status;
     const header = document.createElement("header");
     header.className = "lane-header";
     const title = document.createElement("h4");
     const laneTasks = visibleTasks.filter(task => task.lane_id === lane.id);
-    title.textContent = `${lane.name}  ${laneTasks.length}`;
+    const count = document.createElement("span");
+    count.className = "lane-count";
+    count.textContent = String(laneTasks.length);
+    count.setAttribute("aria-label", `${laneTasks.length} work items`);
+    title.append(document.createTextNode(`${lane.name}  `), count);
     const menu = document.createElement("div");
     menu.className = "lane-menu";
     const trigger = document.createElement("button");
@@ -968,17 +1029,7 @@ async function refresh() {
     const panel = document.createElement("div");
     panel.className = "lane-menu-panel";
     panel.hidden = true;
-    trigger.addEventListener("click", () => {
-      if (busy || editing || drag) return;
-      if (openMenu?.trigger === trigger) {
-        closeMenu();
-      } else {
-        closeMenu();
-        panel.hidden = false;
-        trigger.setAttribute("aria-expanded", "true");
-        openMenu = { container: menu, trigger, panel };
-      }
-    });
+    trigger.addEventListener("click", () => toggleMenu(menu, trigger, panel));
     menu.append(trigger, panel);
     const addAction = (text, action, disabled = false) => {
       const button = document.createElement("button");
@@ -1041,22 +1092,35 @@ async function refresh() {
       const row = document.createElement("article");
       row.className = "task";
       row.dataset.taskId = task.id;
-      row.addEventListener("pointerdown", event => {
-        if (event.button !== 0 || busy || editing || drag ||
-            event.target.closest("button, select, input, textarea, a")) return;
+      let dragged = false;
+      row.addEventListener("click", event => {
+        if (!dragged) return;
         event.preventDefault();
+        event.stopPropagation();
+        dragged = false;
+      }, true);
+      row.addEventListener("pointerdown", event => {
+        const control = event.target.closest("button, select, input, textarea, a");
+        if (event.button !== 0 || busy || editing || drag ||
+            (control && !control.classList.contains("task-title"))) return;
+        event.preventDefault();
+        closeMenu();
+        dragged = false;
         const bounds = row.getBoundingClientRect();
+        const handle = control || row;
         drag = {
-          row, task, pointerId: event.pointerId, bounds,
+          row, handle, task, pointerId: event.pointerId, bounds,
           startX: event.clientX, startY: event.clientY, preview: null,
+          cancelClick: () => { dragged = false; },
         };
-        row.setPointerCapture(event.pointerId);
+        handle.setPointerCapture(event.pointerId);
       });
       row.addEventListener("pointermove", event => {
         if (!drag || drag.pointerId !== event.pointerId) return;
         const x = event.clientX - drag.startX;
         const y = event.clientY - drag.startY;
         if (!drag.preview && Math.hypot(x, y) >= 4) {
+          dragged = true;
           const preview = row.cloneNode(true);
           preview.className = viewLayout.value === "list" ? "task drag-preview list-preview" : "task drag-preview";
           preview.setAttribute("aria-hidden", "true");
@@ -1093,18 +1157,26 @@ async function refresh() {
       });
       for (const name of ["pointercancel", "lostpointercapture"]) {
         row.addEventListener(name, event => {
-          if (drag?.pointerId === event.pointerId) finishDrag();
+          if (drag?.pointerId === event.pointerId) finishDrag(true);
         });
       }
       const id = document.createElement("span");
       id.className = "task-id";
       id.hidden = !cardProperties.id.checked;
       id.textContent = `${project.key}-${task.number}`;
-      const label = document.createElement("strong");
+      const label = document.createElement("button");
+      label.type = "button";
+      label.className = "task-title";
+      label.dataset.taskId = task.id;
       label.textContent = task.title;
+      label.setAttribute("aria-label", `Open ${project.key}-${task.number}: ${task.title}`);
+      label.addEventListener("click", () => openTaskDetails(project, task));
       const edit = document.createElement("button");
       edit.textContent = "Rename";
-      edit.addEventListener("click", () => editTask(row, project.id, task));
+      edit.addEventListener("click", () => {
+        closeMenu();
+        editTask(row, project.id, task);
+      });
       const open = document.createElement("button");
       open.type = "button";
       open.className = "task-details-button";
@@ -1122,9 +1194,10 @@ async function refresh() {
       pin.textContent = isPinned("task", task.id) ? "Unpin" : "Pin";
       pin.setAttribute("aria-label", `${pin.textContent} ${project.key}-${task.number}`);
       pin.addEventListener("click", () => run(async () => {
+        closeMenu();
         await invoke(isPinned("task", task.id) ? "unpin_item" : "pin_item", { kind: "task", itemId: task.id });
         await refresh();
-        [...document.querySelectorAll("#tasks .task-pin-button")]
+        [...document.querySelectorAll("#tasks .task-menu-trigger")]
           .find(button => button.dataset.taskId === task.id)?.focus();
       }));
       actions.append(pin);
@@ -1142,23 +1215,42 @@ async function refresh() {
           move.value = task.lane_id;
           return;
         }
+        const restoreFocus = document.activeElement === move;
+        closeMenu();
         run(async () => {
           try {
             await invoke("move_task", { taskId: task.id, laneId: move.value, index: LAST_POSITION });
           } catch (reason) {
             move.value = task.lane_id;
+            if (restoreFocus) taskTrigger.focus();
             throw reason;
           }
-          const restoreFocus = document.activeElement === move;
           await refresh();
           if (restoreFocus) {
-            const label = move.getAttribute("aria-label");
-            [...document.querySelectorAll("#tasks select")]
-              .find(element => element.getAttribute("aria-label") === label)?.focus();
+            [...document.querySelectorAll("#tasks .task-menu-trigger")]
+              .find(element => element.dataset.taskId === task.id)?.focus();
           }
         });
       });
-      row.append(id, label, actions, move);
+      const taskMenu = document.createElement("div");
+      taskMenu.className = "task-menu";
+      const taskTrigger = document.createElement("button");
+      taskTrigger.type = "button";
+      taskTrigger.className = "task-menu-trigger";
+      taskTrigger.dataset.taskId = task.id;
+      taskTrigger.textContent = "⋯";
+      taskTrigger.setAttribute("aria-label", `Options for ${project.key}-${task.number}`);
+      taskTrigger.setAttribute("aria-expanded", "false");
+      const taskPanel = document.createElement("div");
+      taskPanel.className = "task-menu-panel";
+      taskPanel.hidden = true;
+      const moveLabel = document.createElement("label");
+      moveLabel.textContent = "Move to lane";
+      moveLabel.append(move);
+      taskPanel.append(actions, moveLabel);
+      taskTrigger.addEventListener("click", () => toggleMenu(taskMenu, taskTrigger, taskPanel));
+      taskMenu.append(taskTrigger, taskPanel);
+      row.append(id, label, taskMenu);
       const properties = document.createElement("div");
       properties.className = "task-properties";
       for (const label of allLabels.filter(item => cardProperties.labels.checked && (task.label_ids || []).includes(item.id))) {
@@ -1188,6 +1280,12 @@ async function refresh() {
       }
       if (properties.children.length) row.append(properties);
       column.append(row);
+    }
+    if (!laneTasks.length && viewLayout.value === "board") {
+      const empty = document.createElement("div");
+      empty.className = "lane-empty";
+      empty.textContent = "Drop tasks here";
+      column.append(empty);
     }
     const creation = document.createElement("div");
     const add = document.createElement("button");
@@ -1260,7 +1358,17 @@ clearFilters.addEventListener("click", () => {
 });
 
 function openTaskDetails(project, task) {
-  if (busy || editing || drag) return;
+  if (busy || (editing && !detailsTask) || drag) return;
+  if (detailsTask?.id === task.id) {
+    selectDetailsTab(false);
+    detailsTitle.focus();
+    return;
+  }
+  if (detailsTask && hasDetailChanges()) {
+    detailsError.textContent = "Save or cancel your changes before selecting another work item.";
+    detailsError.hidden = false;
+    return;
+  }
   showTaskDetails(project, task);
 }
 
@@ -1429,6 +1537,7 @@ detailsNotes.addEventListener("keydown", event => {
 });
 
 function showTaskDetails(project, task) {
+  const alreadyOpen = details.open;
   closeMenu();
   detailsTask = task;
   detailsHeading.textContent = `${project.key}-${task.number}`;
@@ -1468,18 +1577,77 @@ function showTaskDetails(project, task) {
     detailsLabels.append(empty);
   }
   detailsError.hidden = true;
-  detailsHistory.open = false;
   historyRequests.delete(historyContent);
   historyContent.replaceChildren();
+  selectDetailsTab(false);
+  detailsMeta.hidden = task.created_at == null;
+  detailsMeta.textContent = task.created_at == null ? "" : `Created ${new Date(task.created_at).toLocaleString()}`;
   showNotesPreview();
-  details.showModal();
-  setEditing(true);
+  if (!alreadyOpen) {
+    delete details.dataset.expanded;
+    details.setAttribute("aria-modal", "false");
+    detailsExpand.setAttribute("aria-expanded", "false");
+    detailsExpand.setAttribute("aria-label", "Expand work item editor");
+    details.show();
+    setEditing(true);
+  }
+  for (const button of document.querySelectorAll("#tasks .task-title")) {
+    button.setAttribute("aria-current", String(button.dataset.taskId === task.id));
+  }
   detailsTitle.focus();
 }
 
 function selectedDetailLabels() {
   return detailsLabelControls.filter(input => input.checked).map(input => input.value).sort();
 }
+
+function hasDetailChanges() {
+  return detailsTitle.value !== detailsTask.title || detailsNotes.value !== detailsTask.notes ||
+    detailsKind.value !== detailsTask.kind || detailsPriority.value !== detailsTask.priority ||
+    (detailsDue.value || null) !== detailsTask.due_date ||
+    (detailsModule.value || null) !== (detailsTask.module_id || null) ||
+    JSON.stringify(selectedDetailLabels()) !== JSON.stringify([...(detailsTask.label_ids || [])].sort());
+}
+
+function selectDetailsTab(history) {
+  detailsForm.hidden = history;
+  detailsHistory.hidden = !history;
+  detailsTab.setAttribute("aria-selected", String(!history));
+  historyTab.setAttribute("aria-selected", String(history));
+  detailsTab.tabIndex = history ? -1 : 0;
+  historyTab.tabIndex = history ? 0 : -1;
+  historyRequests.delete(historyContent);
+  if (history && detailsTask) loadHistory(detailsTask.id, historyContent);
+}
+
+detailsTab.addEventListener("click", () => selectDetailsTab(false));
+historyTab.addEventListener("click", () => selectDetailsTab(true));
+for (const tab of [detailsTab, historyTab]) {
+  tab.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const history = event.key === "End" || (event.key !== "Home" && tab === detailsTab);
+    selectDetailsTab(history);
+    (history ? historyTab : detailsTab).focus();
+  });
+}
+
+detailsExpand.addEventListener("click", () => {
+  if (busy || !detailsTask) return;
+  const expanded = details.dataset.expanded === "true";
+  details.close();
+  if (expanded) {
+    delete details.dataset.expanded;
+    details.show();
+  } else {
+    details.dataset.expanded = "true";
+    details.showModal();
+  }
+  details.setAttribute("aria-modal", String(!expanded));
+  detailsExpand.setAttribute("aria-expanded", String(!expanded));
+  detailsExpand.setAttribute("aria-label", expanded ? "Expand work item editor" : "Return to task inspector");
+  detailsExpand.focus();
+});
 
 function openSearch() {
   if (busy || editing || drag) return;
@@ -1626,6 +1794,7 @@ function addSearchCommands(query) {
     ["Manage Projects", "archive restore reorder", () => manageProjects.click()],
     ["New Project", "create add project", () => {
       if (sidebar.hidden) toggleSidebar();
+      projectCreate.open = true;
       projectName.focus();
     }],
     [sidebar.hidden ? "Show Sidebar" : "Hide Sidebar", "toggle", toggleSidebar]
@@ -1639,6 +1808,7 @@ function addSearchCommands(query) {
       ["New Work Item", "create add task", () => run(async () => {
         selectedPage = "board";
         await refresh();
+        taskCreate.open = true;
         document.querySelector("#task-title").focus();
       })],
       ...["board", "list"].map(layout => [`Show Work Items as ${layout}`, "view layout", () => {
@@ -1671,17 +1841,23 @@ function addSearchCommands(query) {
 }
 
 async function closeTaskDetails() {
+  if (!detailsTask) return;
   const taskId = detailsTask.id;
   detailsTask = null;
+  historyRequests.delete(historyContent);
   details.close();
+  delete details.dataset.expanded;
   setEditing(false);
-  await refresh();
-  [...document.querySelectorAll("#tasks .task-details-button")]
+  await updateView();
+  [...document.querySelectorAll("#tasks .task-title")]
     .concat([...document.querySelectorAll("#overview .dashboard-task, #pin-list .pin-open")])
     .find(button => button.dataset.taskId === taskId)?.focus();
 }
 
 detailsCancel.addEventListener("click", () => run(closeTaskDetails));
+detailsClose.addEventListener("click", () => {
+  if (!busy) run(closeTaskDetails);
+});
 details.addEventListener("cancel", event => {
   event.preventDefault();
   if (!busy) run(closeTaskDetails);
@@ -1708,10 +1884,6 @@ detailsForm.addEventListener("submit", event => {
     }
     await closeTaskDetails();
   });
-});
-
-detailsHistory.addEventListener("toggle", () => {
-  if (detailsHistory.open && detailsTask) loadHistory(detailsTask.id, historyContent);
 });
 
 async function loadHistory(taskId, container) {
@@ -1753,11 +1925,7 @@ async function loadHistory(taskId, container) {
 
 detailsArchive.addEventListener("click", () => {
   if (!detailsTask || busy) return;
-  if (detailsTitle.value !== detailsTask.title || detailsNotes.value !== detailsTask.notes ||
-      detailsKind.value !== detailsTask.kind || detailsPriority.value !== detailsTask.priority ||
-      (detailsDue.value || null) !== detailsTask.due_date ||
-      (detailsModule.value || null) !== (detailsTask.module_id || null) ||
-      JSON.stringify(selectedDetailLabels()) !== JSON.stringify([...(detailsTask.label_ids || [])].sort())) {
+  if (hasDetailChanges()) {
     detailsError.textContent = "Save or cancel your changes before archiving.";
     detailsError.hidden = false;
     return;
@@ -2345,6 +2513,7 @@ function applyProjectTheme(project) {
   sidebar.style.colorScheme = project && project.theme_mode !== "auto" ? project.theme_mode : "";
   if (!project) {
     sidebar.style.backgroundImage = "";
+    document.body.style.backgroundImage = "";
     sidebar.style.setProperty("--theme-grain", "0");
     return;
   }
@@ -2356,6 +2525,7 @@ function applyProjectTheme(project) {
   });
   if (stops.length === 1) stops.push(stops[0]);
   sidebar.style.backgroundImage = `linear-gradient(135deg, ${stops.join(", ")})`;
+  document.body.style.backgroundImage = sidebar.style.backgroundImage;
   sidebar.style.setProperty("--theme-grain", String(Math.max(0, Math.min(100, project.theme_grain)) * 0.0014));
 }
 
