@@ -14,6 +14,19 @@ let seenVersion = null;
 let editing = false;
 let busy = false;
 let draggedTask = null;
+let dragPreview = null;
+
+function finishDrag() {
+  draggedTask = null;
+  dragPreview?.element.remove();
+  dragPreview = null;
+}
+
+document.addEventListener("dragover", event => {
+  if (!dragPreview) return;
+  dragPreview.element.style.left = `${event.clientX - dragPreview.x}px`;
+  dragPreview.element.style.top = `${event.clientY - dragPreview.y}px`;
+});
 
 function showError(message) {
   error.textContent = String(message);
@@ -67,6 +80,7 @@ async function refresh() {
       event.preventDefault();
       const task = draggedTask;
       const target = event.target.closest(".task");
+      finishDrag();
       if (target?.dataset.taskId === task.id) return;
       const others = laneTasks.filter(item => item.id !== task.id);
       let index = others.length;
@@ -90,10 +104,24 @@ async function refresh() {
           return;
         }
         draggedTask = task;
+        const bounds = row.getBoundingClientRect();
+        const preview = row.cloneNode(true);
+        preview.className = "task drag-preview";
+        preview.setAttribute("aria-hidden", "true");
+        preview.setAttribute("inert", "");
+        preview.style.width = `${bounds.width}px`;
+        preview.style.height = `${bounds.height}px`;
+        preview.style.left = `${bounds.left}px`;
+        preview.style.top = `${bounds.top}px`;
+        document.body.append(preview);
+        dragPreview = { element: preview, x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+        const blank = document.createElement("canvas");
+        blank.width = blank.height = 1;
+        event.dataTransfer.setDragImage(blank, 0, 0);
         event.dataTransfer.setData("text/plain", task.id);
         event.dataTransfer.effectAllowed = "move";
       });
-      row.addEventListener("dragend", () => { draggedTask = null; });
+      row.addEventListener("dragend", finishDrag);
       const id = document.createElement("span");
       id.className = "task-id";
       id.textContent = `${project.key}-${task.number}`;

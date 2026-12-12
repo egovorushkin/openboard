@@ -4,11 +4,14 @@ const { join } = require("node:path");
 const vm = require("node:vm");
 
 class Element {
-  constructor() { this.children = []; this.attributes = {}; this.listeners = {}; this.dataset = {}; }
+  constructor() { this.children = []; this.attributes = {}; this.listeners = {}; this.dataset = {}; this.style = {}; }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
+  cloneNode() { return new Element(); }
+  getBoundingClientRect() { return { left: 10, top: 20, width: 200, height: 100 }; }
+  remove() { this.removed = true; }
 }
 
 const elements = Object.fromEntries(
@@ -23,6 +26,9 @@ const tasks = [
 ];
 let moveError = false;
 let lastMove;
+let preview;
+let dragImage;
+const documentListeners = {};
 const context = vm.createContext({
   window: { __TAURI__: { core: { invoke: async (command, args) => {
     if (command === "projects") return [project];
@@ -39,6 +45,8 @@ const context = vm.createContext({
     throw new Error(`Unexpected command: ${command}`);
   } } } },
   document: {
+    body: { append: element => { preview = element; } },
+    addEventListener: (name, callback) => { documentListeners[name] = callback; },
     querySelector: id => elements[id],
     querySelectorAll: () => [],
     createElement: () => new Element(),
@@ -72,13 +80,32 @@ const context = vm.createContext({
   assert.match(elements["#error"].textContent, /Cannot move/);
   assert.equal(tasks[0].lane_id, "b");
   moveError = false;
-  updated.children[1].listeners.dragstart({ dataTransfer: { setData() {} } });
+  updated.children[1].listeners.dragstart({
+    clientX: 30,
+    clientY: 40,
+    dataTransfer: { setData() {}, setDragImage: image => { dragImage = image; } },
+  });
+  assert.equal(preview.style.width, "200px");
+  assert.equal(preview.style.height, "100px");
+  assert.equal(dragImage.width, 1);
+  documentListeners.dragover({ clientX: 90, clientY: 100 });
+  assert.equal(preview.style.left, "70px");
+  assert.equal(preview.style.top, "80px");
+  updated.children[1].listeners.dragend();
+  assert.equal(preview.removed, true);
+  assert.equal(tasks[0].lane_id, "b");
+  updated.children[1].listeners.dragstart({
+    clientX: 30,
+    clientY: 40,
+    dataTransfer: { setData() {}, setDragImage() {} },
+  });
   elements["#tasks"].children[0].listeners.drop({
     preventDefault() {},
     target: { closest: () => null },
   });
   updated.children[1].listeners.dragend();
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(preview.removed, true);
   assert.equal(tasks[0].lane_id, "a");
   assert.equal(lastMove.index, 0);
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -29,6 +29,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .task { display: grid; gap: 8px; background: light-dark(#fff, #393b46); border-radius: 10px; margin-bottom: 8px; padding: 12px; box-shadow: 0 1px 3px #0002; overflow-wrap: anywhere; }
 .task[draggable="true"] { cursor: grab; }
 .task[draggable="true"]:active { cursor: grabbing; }
+.drag-preview { position: fixed; z-index: 10; margin: 0; pointer-events: none; opacity: .9; }
 .task-id { font-size: 12px; opacity: .65; }
 .task button { justify-self: start; font-size: 12px; }
 .task form { display: grid; }
