@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenBoard Prototype
+Comment=Local projects and work items
+Exec=openboard-prototype
+Icon=openboard-prototype
+Terminal=false
+Categories=Office;ProjectManagement;
+StartupNotify=true

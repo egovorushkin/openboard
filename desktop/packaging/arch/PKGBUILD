@@ -1,0 +1,36 @@
+pkgname=openboard-prototype
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Experimental local project manager for Windows and Linux'
+arch=('x86_64' 'aarch64')
+url='https://github.com/egovorushkin/openboard'
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'openssl')
+makedepends=('cargo' 'nodejs' 'desktop-file-utils')
+options=('!debug')
+source=('openboard-prototype.tar.gz' 'com.openboard.prototype.desktop')
+
+build() {
+  cd "$srcdir/desktop"
+  cargo build --release --locked --target-dir target
+}
+
+check() {
+  desktop-file-validate "$srcdir/com.openboard.prototype.desktop"
+  cd "$srcdir/desktop"
+  node tests/board.cjs
+  node tests/arch-package.cjs
+  cargo test --locked
+  cd "$srcdir/core"
+  cargo test --locked
+}
+
+package() {
+  cd "$srcdir"
+  install -d "$pkgdir/usr/bin" "$pkgdir/usr/share/applications" \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps" "$pkgdir/usr/share/licenses/$pkgname"
+  install -m755 desktop/target/release/openboard-desktop "$pkgdir/usr/bin/openboard-prototype"
+  install -m644 com.openboard.prototype.desktop "$pkgdir/usr/share/applications/com.openboard.prototype.desktop"
+  install -m644 site/shared/icons/columns-light.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/openboard-prototype.png"
+  install -m644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

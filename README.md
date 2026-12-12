@@ -122,7 +122,7 @@ Notes have keyboard-accessible Edit/Preview controls. Preview checklists edit on
 until Save; Cancel discards them. Fenced code shows its language and a Copy button; clipboard
 failures are reported. Headings, bullet and numbered lists, quotes, rules and inline formatting
 are supported. This is source/preview editing, not the Mac app's per-line live preview or syntax coloring.
-It is not a finished app or a release package. An earlier prototype was launched on Omarchy 4.6;
+It is not a finished app or an official release. An earlier prototype was launched on Omarchy 4.6;
 the latest changes still need testing there. Windows has not been tested.
 Use a checkout that contains `desktop/` and `core/`; the prototype may not be in published releases
 or other branches.
@@ -165,6 +165,54 @@ OPENBOARD_STORE=/tmp/openboard-prototype/OpenBoard.sqlite cargo run --locked
 
 The first build downloads and compiles dependencies. Close the app to stop it; test data under
 the temporary directory may be deleted by the operating system.
+
+#### Manual backups
+
+Before upgrading or using **Import replace**, open **Manage projects > Export all** and
+choose a dated JSON file in a durable backup folder, not `/tmp`. Export all includes archived
+projects and work items, notes, history, labels, modules and pins. Keep a copy elsewhere.
+To restore, use **Import merge** to combine it with existing data or **Import replace** to
+replace all local data after confirmation. Replace is not undoable. There are no automatic backups.
+
+#### Local Arch package
+
+Build on Omarchy/Arch as a normal user. In addition to the prerequisites above, install
+the package's build and validation tools:
+
+```bash
+sudo pacman -S --needed base-devel nodejs desktop-file-utils webkit2gtk-4.1 gtk3 openssl
+```
+
+Reuse your existing rustup/cargo installation.
+From the repository root:
+
+```bash
+bash desktop/packaging/arch/build.sh
+```
+
+This snapshots the current checkout, generates source checksums, builds the release binary,
+runs frontend and Rust tests, and writes the native `.pkg.tar.zst` package to `dist/arch/`
+(the compression extension follows your makepkg configuration). It does not install or launch
+anything. Build files remain under `desktop/target/arch-package.*` for inspection.
+Install the exact package path printed by makepkg:
+
+```bash
+sudo pacman -U dist/arch/openboard-prototype-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+Use the corresponding filename for another architecture or compression configuration.
+The launcher is **OpenBoard Prototype**; the command is `openboard-prototype`.
+First test it against a temporary store:
+
+```bash
+OPENBOARD_STORE=/tmp/openboard-prototype/OpenBoard.sqlite openboard-prototype
+```
+
+The launcher uses the normal platform store unless it inherits `OPENBOARD_STORE`.
+Removing the package with `sudo pacman -R openboard-prototype` leaves your data in place.
+This is a local prototype package, not an AUR publication or a signed release. The package
+layout is tested locally; building, installing and launching the Arch package still need
+verification on Omarchy.
 
 ## Agents
 
