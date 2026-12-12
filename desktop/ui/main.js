@@ -8,6 +8,17 @@ const work = document.querySelector("#work");
 const error = document.querySelector("#error");
 const projectForm = document.querySelector("#project-form");
 const taskForm = document.querySelector("#task-form");
+const details = document.querySelector("#task-details");
+const detailsForm = document.querySelector("#details-form");
+const detailsHeading = document.querySelector("#details-heading");
+const detailsError = document.querySelector("#details-error");
+const detailsTitle = document.querySelector("#details-title");
+const detailsNotes = document.querySelector("#details-notes");
+const detailsKind = document.querySelector("#details-kind");
+const detailsPriority = document.querySelector("#details-priority");
+const detailsDue = document.querySelector("#details-due");
+const detailsCancel = document.querySelector("#details-cancel");
+const detailsSave = document.querySelector("#details-save");
 const LAST_POSITION = 0xffffffff;
 let selectedProject = null;
 let seenVersion = null;
@@ -15,6 +26,7 @@ let editing = false;
 let busy = false;
 let drag = null;
 let openMenu = null;
+let detailsTask = null;
 const disabledBeforeEditing = new WeakMap();
 
 function closeMenu(restoreFocus = false) {
@@ -43,6 +55,9 @@ document.addEventListener("keydown", event => {
   } else if (event.key === "Escape" && openMenu) {
     event.preventDefault();
     closeMenu(true);
+  } else if (event.key === "Escape" && detailsTask) {
+    event.preventDefault();
+    if (!busy) run(closeTaskDetails);
   }
 });
 
@@ -253,6 +268,16 @@ async function refresh() {
       const edit = document.createElement("button");
       edit.textContent = "Rename";
       edit.addEventListener("click", () => editTask(row, project.id, task));
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "task-details-button";
+      open.dataset.taskId = task.id;
+      open.textContent = "Details";
+      open.setAttribute("aria-label", `Details for ${project.key}-${task.number}`);
+      open.addEventListener("click", () => openTaskDetails(project, task));
+      const actions = document.createElement("div");
+      actions.className = "task-actions";
+      actions.append(edit, open);
       const move = document.createElement("select");
       move.setAttribute("aria-label", `Move ${project.key}-${task.number} to lane`);
       for (const destination of allLanes) {
@@ -283,7 +308,7 @@ async function refresh() {
           }
         });
       });
-      row.append(id, label, edit, move);
+      row.append(id, label, actions, move);
       column.append(row);
     }
     const creation = document.createElement("div");
@@ -307,6 +332,64 @@ async function refresh() {
   creation.append(add);
   tasks.append(creation);
 }
+
+function openTaskDetails(project, task) {
+  if (busy || editing || drag) return;
+  closeMenu();
+  detailsTask = task;
+  detailsHeading.textContent = `${project.key}-${task.number}`;
+  detailsTitle.value = task.title;
+  detailsNotes.value = task.notes;
+  detailsKind.value = task.kind;
+  detailsPriority.value = task.priority;
+  detailsDue.value = task.due_date || "";
+  detailsError.hidden = true;
+  details.showModal();
+  setEditing(true);
+  detailsTitle.focus();
+}
+
+async function closeTaskDetails() {
+  const taskId = detailsTask.id;
+  detailsTask = null;
+  details.close();
+  setEditing(false);
+  await refresh();
+  [...document.querySelectorAll("#tasks .task-details-button")]
+    .find(button => button.dataset.taskId === taskId)?.focus();
+}
+
+detailsCancel.addEventListener("click", () => run(closeTaskDetails));
+details.addEventListener("cancel", event => {
+  event.preventDefault();
+  if (!busy) run(closeTaskDetails);
+});
+detailsForm.addEventListener("submit", event => {
+  event.preventDefault();
+  if (!detailsTask) return;
+  run(async () => {
+    detailsError.hidden = true;
+    const controls = [detailsTitle, detailsNotes, detailsKind, detailsPriority, detailsDue, detailsSave, detailsCancel];
+    controls.forEach(control => { control.disabled = true; });
+    try {
+      await invoke("save_task_details", {
+        original: detailsTask,
+        title: detailsTitle.value,
+        notes: detailsNotes.value,
+        kind: detailsKind.value,
+        priority: detailsPriority.value,
+        dueDate: detailsDue.value || null
+      });
+    } catch (reason) {
+      detailsError.textContent = String(reason);
+      detailsError.hidden = false;
+      return;
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+    }
+    await closeTaskDetails();
+  });
+});
 
 function renameLane(header, title, menu, lane) {
   if (busy || editing || drag) return;

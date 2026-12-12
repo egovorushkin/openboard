@@ -37,5 +37,38 @@
       <div id="tasks" class="board" aria-label="Board"></div>
     </section>
   </main>
+  <dialog id="task-details" aria-labelledby="details-heading">
+    <form id="details-form">
+      <header class="details-header">
+        <h2 id="details-heading">Work item</h2>
+      </header>
+      <p id="details-error" role="alert" hidden></p>
+      <label for="details-title">Title</label>
+      <input id="details-title" required>
+      <label for="details-notes">Notes (Markdown)</label>
+      <textarea id="details-notes" rows="8"></textarea>
+      <label for="details-kind">Type</label>
+      <select id="details-kind">
+        <option value="task">Task</option>
+        <option value="bug">Bug</option>
+        <option value="feature">Feature</option>
+        <option value="improvement">Improvement</option>
+      </select>
+      <label for="details-priority">Priority</label>
+      <select id="details-priority">
+        <option value="none">None</option>
+        <option value="low">Low</option>
+        <option value="medium">Medium</option>
+        <option value="high">High</option>
+        <option value="urgent">Urgent</option>
+      </select>
+      <label for="details-due">Due date</label>
+      <input id="details-due" type="date">
+      <div class="details-actions">
+        <button id="details-cancel" type="button">Cancel</button>
+        <button id="details-save" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

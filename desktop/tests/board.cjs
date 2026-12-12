@@ -13,6 +13,8 @@ class Element {
   cloneNode() { return new Element(); }
   getBoundingClientRect() { return { left: 10, top: 20, width: 200, height: 100 }; }
   remove() { this.removed = true; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   setPointerCapture(id) { this.captured = id; }
   hasPointerCapture(id) { return this.captured === id; }
   releasePointerCapture() { this.captured = null; }
@@ -20,14 +22,16 @@ class Element {
 }
 
 const elements = Object.fromEntries(
-  ["#projects", "#tasks", "#heading", "#work", "#error", "#project-form", "#task-form", "#task-title"]
+  ["#projects", "#tasks", "#heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
+    "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
+    "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-cancel", "#details-save"]
     .map(id => [id, new Element()])
 );
 const project = { id: "p", name: "Project", key: "P" };
 const lanes = [{ id: "a", name: "To Do", status: "todo" }, { id: "b", name: "Custom", status: "doing" }];
 const tasks = [
-  { id: "1", lane_id: "a", title: "<unsafe>", number: 1 },
-  { id: "2", lane_id: "b", title: "Second", number: 2 },
+  { id: "1", lane_id: "a", title: "<unsafe>", number: 1, notes: "", kind: "task", priority: "none", due_date: null },
+  { id: "2", lane_id: "b", title: "Second", number: 2, notes: "", kind: "task", priority: "none", due_date: null },
 ];
 let moveError = false;
 let createError = false;
@@ -36,6 +40,9 @@ let renameLaneError = false;
 let deleteLaneError = false;
 let reorderError = false;
 let statusError = false;
+let detailsError = false;
+let detailsWait;
+let lastDetails;
 let lastStatus;
 let lastReorder;
 let lastDelete;
@@ -98,6 +105,15 @@ const context = vm.createContext({
       lane.status = args.status;
       tasks.filter(task => task.lane_id === lane.id).forEach(task => { task.status = args.status; });
       return lane;
+    }
+    if (command === "save_task_details") {
+      lastDetails = args;
+      if (detailsWait) await detailsWait;
+      if (detailsError) throw new Error("Cannot save details");
+      const task = tasks.find(item => item.id === args.original.id);
+      Object.assign(task, { title: args.title, notes: args.notes, kind: args.kind,
+        priority: args.priority, due_date: args.dueDate });
+      return task;
     }
     if (command === "create_task") {
       lastCreate = args;
@@ -372,4 +388,47 @@ const context = vm.createContext({
   actionAt(1, "In Progress").listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(tasks.at(-1).status, "doing");
+
+  const taskRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
+  taskRow.children[2].children[1].listeners.click();
+  assert.equal(elements["#task-details"].open, true);
+  assert.equal(elements["#details-heading"].textContent, "P-1");
+  const detailsPoll = versionCalls;
+  poll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(versionCalls, detailsPoll);
+  elements["#details-title"].value = "Changed";
+  elements["#details-notes"].value = "# Notes\n\n- item";
+  elements["#details-kind"].value = "bug";
+  elements["#details-priority"].value = "high";
+  elements["#details-due"].value = "2026-12-15";
+  detailsError = true;
+  elements["#details-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#task-details"].open, true);
+  assert.equal(elements["#details-notes"].value, "# Notes\n\n- item");
+  assert.match(elements["#details-error"].textContent, /Cannot save details/);
+  detailsError = false;
+  let finishSave;
+  detailsWait = new Promise(resolve => { finishSave = resolve; });
+  elements["#details-form"].listeners.submit({ preventDefault() {} });
+  assert.equal(elements["#details-notes"].disabled, true);
+  assert.equal(elements["#details-cancel"].disabled, true);
+  finishSave();
+  await new Promise(resolve => setImmediate(resolve));
+  detailsWait = null;
+  assert.equal(elements["#task-details"].open, false);
+  assert.equal(lastDetails.original.id, "1");
+  assert.equal(lastDetails.dueDate, "2026-12-15");
+  assert.equal(tasks[0].title, "Changed");
+  assert.equal(tasks[0].notes, "# Notes\n\n- item");
+  assert.equal(tasks[0].kind, "bug");
+  assert.equal(tasks[0].priority, "high");
+  const savedRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
+  savedRow.children[2].children[1].listeners.click();
+  elements["#details-title"].value = "Discarded";
+  documentListeners.keydown({ key: "Escape", preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements["#task-details"].open, false);
+  assert.equal(tasks[0].title, "Changed");
 })().catch(error => { console.error(error); process.exitCode = 1; });

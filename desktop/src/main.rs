@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use openboard_core::{Lane, Project, ProjectStore, TaskItem, TaskStatus};
+use openboard_core::{Lane, Priority, Project, ProjectStore, TaskItem, TaskKind, TaskStatus};
 use tauri::State;
 
 type Store = Result<Arc<ProjectStore>, String>;
@@ -139,14 +139,38 @@ fn rename_task(
     title: String,
 ) -> Result<TaskItem, String> {
     let store = store(&state)?;
-    let mut task = store
+    let task = store
         .tasks(project_id)
         .map_err(|error| error.to_string())?
         .into_iter()
         .find(|task| task.id == task_id)
         .ok_or_else(|| "This task no longer exists in the project.".to_string())?;
-    task.title = title;
-    store.update_task(task).map_err(|error| error.to_string())
+    let mut draft = task.clone();
+    draft.title = title;
+    store
+        .update_task_details(task, draft)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn save_task_details(
+    state: State<'_, Store>,
+    original: TaskItem,
+    title: String,
+    notes: String,
+    kind: TaskKind,
+    priority: Priority,
+    due_date: Option<String>,
+) -> Result<TaskItem, String> {
+    let mut draft = original.clone();
+    draft.title = title;
+    draft.notes = notes;
+    draft.kind = kind;
+    draft.priority = priority;
+    draft.due_date = due_date;
+    store(&state)?
+        .update_task_details(original, draft)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -177,6 +201,7 @@ fn main() {
             delete_lane,
             create_task,
             rename_task,
+            save_task_details,
             move_task
         ])
         .run(tauri::generate_context!())

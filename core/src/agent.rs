@@ -487,7 +487,7 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         args.text("status").filter(|s| !s.is_empty()).map(|status| context.lane(&status).cloned()).transpose()?;
 
     if task != saved {
-        task = store.update_task(task)?;
+        task = store.update_task_details(saved.clone(), task)?;
     }
     let mut sorted_old = saved.label_ids.clone();
     sorted_old.sort();

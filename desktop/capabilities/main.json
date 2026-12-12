@@ -14,6 +14,7 @@
     "allow-delete-lane",
     "allow-create-task",
     "allow-rename-task",
+    "allow-save-task-details",
     "allow-move-task"
   ]
 }

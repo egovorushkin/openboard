@@ -13,6 +13,7 @@ fn main() {
             "delete_lane",
             "create_task",
             "rename_task",
+            "save_task_details",
             "move_task",
         ]),
     ))

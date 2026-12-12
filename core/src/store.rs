@@ -393,34 +393,10 @@ impl ProjectStore {
     /// Saves title, notes, type, priority, due date, cycle, and module. Lanes change through `move_task`,
     /// labels through `set_task_labels`.
     pub fn update_task(&self, task: TaskItem) -> Result<TaskItem, CoreError> {
-        let title = required_text(&task.title, "Task title")?;
-        if let Some(due_date) = &task.due_date {
-            validate_date(due_date)?;
-        }
-        let connection = self.connection();
-        let saved = db::task(&connection, &task.id)?;
-        if let Some(cycle_id) = &task.cycle_id
-            && db::cycle(&connection, cycle_id)?.project_id != saved.project_id
-        {
-            return Err(CoreError::invalid("A task can only join a cycle of its own project."));
-        }
-        if let Some(module_id) = &task.module_id
-            && db::module(&connection, module_id)?.project_id != saved.project_id
-        {
-            return Err(CoreError::invalid("A task can only join a module of its own project."));
-        }
-        let edited = TaskItem {
-            title,
-            notes: task.notes,
-            kind: task.kind,
-            priority: task.priority,
-            due_date: task.due_date,
-            cycle_id: task.cycle_id,
-            module_id: task.module_id,
-            ..saved.clone()
-        };
-        db::upsert_task(&connection, &edited)?;
-        record_edits(&connection, &saved, &edited)?;
+        let mut connection = self.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let edited = save_task(&transaction, task)?;
+        transaction.commit()?;
         Ok(edited)
     }
 
@@ -667,9 +643,78 @@ impl ProjectStore {
 }
 
 impl ProjectStore {
+    /// Applies changed detail fields without overwriting concurrent edits to those fields.
+    pub fn update_task_details(&self, original: TaskItem, draft: TaskItem) -> Result<TaskItem, CoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut current = db::task(&transaction, &original.id)?;
+        if original.id != draft.id
+            || original.project_id != draft.project_id
+            || current.project_id != original.project_id
+        {
+            return Err(CoreError::invalid("This work item does not belong to the selected project."));
+        }
+        if current.archived_at.is_some() {
+            return Err(CoreError::invalid("This work item was archived. Copy your edits before closing."));
+        }
+        macro_rules! apply_field {
+            ($field:ident) => {
+                if draft.$field != original.$field {
+                    if current.$field != original.$field && current.$field != draft.$field {
+                        return Err(CoreError::invalid(
+                            "This work item changed elsewhere. Copy your edits, then cancel and reopen it.",
+                        ));
+                    }
+                    current.$field = draft.$field;
+                }
+            };
+        }
+        apply_field!(title);
+        apply_field!(notes);
+        apply_field!(kind);
+        apply_field!(priority);
+        apply_field!(due_date);
+        apply_field!(cycle_id);
+        apply_field!(module_id);
+        let updated = save_task(&transaction, current)?;
+        transaction.commit()?;
+        Ok(updated)
+    }
+
     fn connection(&self) -> MutexGuard<'_, Connection> {
         self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+}
+
+fn save_task(connection: &Connection, task: TaskItem) -> Result<TaskItem, CoreError> {
+    let title = required_text(&task.title, "Task title")?;
+    if let Some(due_date) = &task.due_date {
+        validate_date(due_date)?;
+    }
+    let saved = db::task(connection, &task.id)?;
+    if let Some(cycle_id) = &task.cycle_id
+        && db::cycle(connection, cycle_id)?.project_id != saved.project_id
+    {
+        return Err(CoreError::invalid("A task can only join a cycle of its own project."));
+    }
+    if let Some(module_id) = &task.module_id
+        && db::module(connection, module_id)?.project_id != saved.project_id
+    {
+        return Err(CoreError::invalid("A task can only join a module of its own project."));
+    }
+    let edited = TaskItem {
+        title,
+        notes: task.notes,
+        kind: task.kind,
+        priority: task.priority,
+        due_date: task.due_date,
+        cycle_id: task.cycle_id,
+        module_id: task.module_id,
+        ..saved.clone()
+    };
+    db::upsert_task(connection, &edited)?;
+    record_edits(connection, &saved, &edited)?;
+    Ok(edited)
 }
 
 fn record(connection: &Connection, task_id: &str, field: &str, old: &str, new: &str) -> Result<(), CoreError> {
@@ -1147,6 +1192,44 @@ mod tests {
         assert_eq!((saved.status, saved.lane_id.as_str()), (TaskStatus::Todo, task.lane_id.as_str()));
         let invalid = TaskItem { due_date: Some("2026-02-30".into()), ..task };
         assert!(matches!(store.update_task(invalid), Err(CoreError::InvalidInput { .. })));
+    }
+
+    #[test]
+    fn task_details_merge_unedited_fields_and_reject_conflicts() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let todo = lane(&store, &project, TaskStatus::Todo);
+        let done = lane(&store, &project, TaskStatus::Done);
+        let original = store.create_task(todo.id, "Draft".into(), true).unwrap();
+        let external = TaskItem { notes: "External notes".into(), ..original.clone() };
+        store.update_task(external).unwrap();
+        store.move_task(original.id.clone(), done.id.clone(), 0).unwrap();
+        let draft = TaskItem {
+            title: "Finished".into(),
+            kind: TaskKind::Bug,
+            priority: Priority::High,
+            due_date: Some("2026-12-15".into()),
+            ..original.clone()
+        };
+        let saved = store.update_task_details(original.clone(), draft).unwrap();
+        assert_eq!(saved.notes, "External notes");
+        assert_eq!(saved.lane_id, done.id);
+        assert_eq!(saved.status, TaskStatus::Done);
+        assert_eq!(saved.kind, TaskKind::Bug);
+        assert_eq!(saved.priority, Priority::High);
+        assert_eq!(saved.due_date.as_deref(), Some("2026-12-15"));
+        let conflicting = TaskItem { notes: "My notes".into(), title: "Another title".into(), ..original.clone() };
+        assert!(store.update_task_details(original.clone(), conflicting).is_err());
+        assert_eq!(store.tasks(project.id.clone()).unwrap()[0], saved);
+        let invalid = TaskItem { due_date: Some("2026-02-30".into()), ..saved.clone() };
+        assert!(store.update_task_details(saved.clone(), invalid).is_err());
+        assert_eq!(store.tasks(project.id.clone()).unwrap()[0], saved);
+        let fields: Vec<_> = store.task_history(original.id.clone()).unwrap().into_iter().map(|c| c.field).collect();
+        assert!(
+            ["title", "notes", "type", "priority", "due date"].iter().all(|field| fields.contains(&field.to_string()))
+        );
+        store.archive_task(original.id).unwrap();
+        assert!(store.update_task_details(saved.clone(), TaskItem { title: "Lost".into(), ..saved }).is_err());
     }
 
     #[test]
