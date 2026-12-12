@@ -193,27 +193,9 @@ impl ProjectStore {
     /// Replaces the task's labels. Every label must belong to the task's project.
     pub fn set_task_labels(&self, task_id: String, label_ids: Vec<String>) -> Result<TaskItem, CoreError> {
         let mut connection = self.connection();
-        let task = db::task(&connection, &task_id)?;
-        for label_id in &label_ids {
-            if db::label(&connection, label_id)?.project_id != task.project_id {
-                return Err(CoreError::invalid("A task can only use labels from its own project."));
-            }
-        }
-        let transaction = connection.transaction()?;
-        db::set_task_labels(&transaction, &task_id, &label_ids)?;
-        let updated = db::task(&transaction, &task_id)?;
-        let names = |ids: &[String]| -> Result<String, CoreError> {
-            let mut names = ids
-                .iter()
-                .map(|id| db::label(&transaction, id).map(|label| label.name))
-                .collect::<Result<Vec<_>, _>>()?;
-            names.sort();
-            Ok(names.join(", "))
-        };
-        let (before, after) = (names(&task.label_ids)?, names(&updated.label_ids)?);
-        if before != after {
-            record(&transaction, &task_id, "labels", &before, &after)?;
-        }
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let task = db::task(&transaction, &task_id)?;
+        let updated = save_task_labels(&transaction, &task, &label_ids)?;
         transaction.commit()?;
         Ok(updated)
     }
@@ -643,6 +625,42 @@ impl ProjectStore {
 }
 
 impl ProjectStore {
+    /// Applies changes to a label without overwriting concurrent edits.
+    pub fn update_label_details(&self, original: TaskLabel, draft: TaskLabel) -> Result<TaskLabel, CoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut current = db::label(&transaction, &original.id)?;
+        if original.id != draft.id
+            || original.project_id != draft.project_id
+            || current.project_id != original.project_id
+        {
+            return Err(CoreError::invalid("This label does not belong to the selected project."));
+        }
+        merge_edited_field(&mut current.name, original.name, required_text(&draft.name, "Label name")?)?;
+        merge_edited_field(&mut current.color, original.color, draft.color)?;
+        db::upsert_label(&transaction, &current)?;
+        transaction.commit()?;
+        Ok(current)
+    }
+
+    /// Applies changes to a module without overwriting concurrent edits.
+    pub fn update_module_details(&self, original: Module, draft: Module) -> Result<Module, CoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut current = db::module(&transaction, &original.id)?;
+        if original.id != draft.id
+            || original.project_id != draft.project_id
+            || current.project_id != original.project_id
+        {
+            return Err(CoreError::invalid("This module does not belong to the selected project."));
+        }
+        merge_edited_field(&mut current.name, original.name, required_text(&draft.name, "Module name")?)?;
+        merge_edited_field(&mut current.description, original.description, draft.description.trim().to_string())?;
+        db::upsert_module(&transaction, &current)?;
+        transaction.commit()?;
+        Ok(current)
+    }
+
     /// Applies changed detail fields without overwriting concurrent edits to those fields.
     pub fn update_task_details(&self, original: TaskItem, draft: TaskItem) -> Result<TaskItem, CoreError> {
         let mut connection = self.connection();
@@ -676,7 +694,23 @@ impl ProjectStore {
         apply_field!(due_date);
         apply_field!(cycle_id);
         apply_field!(module_id);
-        let updated = save_task(&transaction, current)?;
+        let sorted = |ids: &[String]| {
+            let mut ids = ids.to_vec();
+            ids.sort();
+            ids.dedup();
+            ids
+        };
+        let (original_labels, draft_labels, current_labels) =
+            (sorted(&original.label_ids), sorted(&draft.label_ids), sorted(&current.label_ids));
+        if draft_labels != original_labels && current_labels != original_labels && current_labels != draft_labels {
+            return Err(CoreError::invalid(
+                "This work item changed elsewhere. Copy your edits, then cancel and reopen it.",
+            ));
+        }
+        let mut updated = save_task(&transaction, current)?;
+        if draft_labels != original_labels {
+            updated = save_task_labels(&transaction, &updated, &draft_labels)?;
+        }
         transaction.commit()?;
         Ok(updated)
     }
@@ -684,6 +718,37 @@ impl ProjectStore {
     fn connection(&self) -> MutexGuard<'_, Connection> {
         self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+}
+
+fn merge_edited_field<T: PartialEq>(current: &mut T, original: T, draft: T) -> Result<(), CoreError> {
+    if draft != original {
+        if *current != original && *current != draft {
+            return Err(CoreError::invalid("This item changed elsewhere. Copy your edits, then cancel and reopen it."));
+        }
+        *current = draft;
+    }
+    Ok(())
+}
+
+fn save_task_labels(connection: &Connection, task: &TaskItem, label_ids: &[String]) -> Result<TaskItem, CoreError> {
+    for label_id in label_ids {
+        if db::label(connection, label_id)?.project_id != task.project_id {
+            return Err(CoreError::invalid("A task can only use labels from its own project."));
+        }
+    }
+    db::set_task_labels(connection, &task.id, label_ids)?;
+    let updated = db::task(connection, &task.id)?;
+    let names = |ids: &[String]| -> Result<String, CoreError> {
+        let mut names =
+            ids.iter().map(|id| db::label(connection, id).map(|label| label.name)).collect::<Result<Vec<_>, _>>()?;
+        names.sort();
+        Ok(names.join(", "))
+    };
+    let (before, after) = (names(&task.label_ids)?, names(&updated.label_ids)?);
+    if before != after {
+        record(connection, &task.id, "labels", &before, &after)?;
+    }
+    Ok(updated)
 }
 
 fn save_task(connection: &Connection, task: TaskItem) -> Result<TaskItem, CoreError> {
@@ -1230,6 +1295,58 @@ mod tests {
         );
         store.archive_task(original.id).unwrap();
         assert!(store.update_task_details(saved.clone(), TaskItem { title: "Lost".into(), ..saved }).is_err());
+    }
+
+    #[test]
+    fn task_details_save_labels_and_module_atomically_and_detect_conflicts() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let other = store.create_project("Other".into()).unwrap();
+        let task = store.create_task(lane(&store, &project, TaskStatus::Todo).id, "Draft".into(), false).unwrap();
+        let label = store.create_label(project.id.clone(), "Design".into(), "blue".into()).unwrap();
+        let other_label = store.create_label(other.id, "Foreign".into(), "red".into()).unwrap();
+        let module = store.create_module(project.id.clone(), "Launch".into(), "".into()).unwrap();
+        let draft = TaskItem {
+            title: "Ready".into(),
+            module_id: Some(module.id.clone()),
+            label_ids: vec![label.id.clone()],
+            ..task.clone()
+        };
+        let saved = store.update_task_details(task.clone(), draft).unwrap();
+        assert_eq!(saved.label_ids.as_slice(), std::slice::from_ref(&label.id));
+        assert_eq!(saved.module_id, Some(module.id));
+        let fields: Vec<_> = store.task_history(task.id.clone()).unwrap().into_iter().map(|c| c.field).collect();
+        assert!(["labels", "module", "title"].iter().all(|field| fields.contains(&field.to_string())));
+
+        let conflict = TaskItem { title: "Must not save".into(), label_ids: vec![other_label.id.clone()], ..task };
+        assert!(store.update_task_details(saved.clone(), conflict).is_err());
+        assert_eq!(store.tasks(project.id.clone()).unwrap()[0], saved);
+        let second = store.create_label(project.id.clone(), "Later".into(), "pink".into()).unwrap();
+        store.set_task_labels(saved.id.clone(), vec![second.id]).unwrap();
+        let current = store.tasks(project.id.clone()).unwrap().remove(0);
+        let different = TaskItem { title: "Must not save".into(), label_ids: vec![], ..saved.clone() };
+        assert!(store.update_task_details(saved, different).is_err());
+        assert_eq!(store.tasks(project.id).unwrap()[0], current);
+    }
+
+    #[test]
+    fn label_and_module_detail_edits_merge_and_reject_conflicts() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let label = store.create_label(project.id.clone(), "Design".into(), "blue".into()).unwrap();
+        store.update_label(TaskLabel { color: "red".into(), ..label.clone() }).unwrap();
+        let renamed =
+            store.update_label_details(label.clone(), TaskLabel { name: "UX".into(), ..label.clone() }).unwrap();
+        assert_eq!((renamed.name.as_str(), renamed.color.as_str()), ("UX", "red"));
+        assert!(store.update_label_details(label.clone(), TaskLabel { color: "pink".into(), ..label }).is_err());
+        assert_eq!(store.labels(project.id.clone()).unwrap(), [renamed]);
+        let module = store.create_module(project.id.clone(), "Launch".into(), "Original".into()).unwrap();
+        store.update_module(Module { description: "External".into(), ..module.clone() }).unwrap();
+        let renamed =
+            store.update_module_details(module.clone(), Module { name: "Release".into(), ..module.clone() }).unwrap();
+        assert_eq!((renamed.name.as_str(), renamed.description.as_str()), ("Release", "External"));
+        assert!(store.update_module_details(module.clone(), Module { description: "Mine".into(), ..module }).is_err());
+        assert_eq!(store.modules(project.id).unwrap(), [renamed]);
     }
 
     #[test]

@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use openboard_core::{
-    Lane, Module, Priority, Project, ProjectStore, TaskChange, TaskItem, TaskKind, TaskLabel,
-    TaskStatus,
+    Lane, Module, Project, ProjectStore, TaskChange, TaskItem, TaskLabel, TaskStatus,
 };
 use tauri::State;
 
@@ -58,6 +57,66 @@ fn labels(state: State<'_, Store>, project_id: String) -> Result<Vec<TaskLabel>,
 fn modules(state: State<'_, Store>, project_id: String) -> Result<Vec<Module>, String> {
     store(&state)?
         .modules(project_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn create_label(
+    state: State<'_, Store>,
+    project_id: String,
+    name: String,
+    color: String,
+) -> Result<TaskLabel, String> {
+    store(&state)?
+        .create_label(project_id, name, color)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn update_label(
+    state: State<'_, Store>,
+    original: TaskLabel,
+    draft: TaskLabel,
+) -> Result<TaskLabel, String> {
+    store(&state)?
+        .update_label_details(original, draft)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn delete_label(state: State<'_, Store>, id: String) -> Result<(), String> {
+    store(&state)?
+        .delete_label(id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn create_module(
+    state: State<'_, Store>,
+    project_id: String,
+    name: String,
+    description: String,
+) -> Result<Module, String> {
+    store(&state)?
+        .create_module(project_id, name, description)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn update_module(
+    state: State<'_, Store>,
+    original: Module,
+    draft: Module,
+) -> Result<Module, String> {
+    store(&state)?
+        .update_module_details(original, draft)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn delete_module(state: State<'_, Store>, id: String) -> Result<(), String> {
+    store(&state)?
+        .delete_module(id)
         .map_err(|error| error.to_string())
 }
 
@@ -210,18 +269,8 @@ fn rename_task(
 fn save_task_details(
     state: State<'_, Store>,
     original: TaskItem,
-    title: String,
-    notes: String,
-    kind: TaskKind,
-    priority: Priority,
-    due_date: Option<String>,
+    draft: TaskItem,
 ) -> Result<TaskItem, String> {
-    let mut draft = original.clone();
-    draft.title = title;
-    draft.notes = notes;
-    draft.kind = kind;
-    draft.priority = priority;
-    draft.due_date = due_date;
     store(&state)?
         .update_task_details(original, draft)
         .map_err(|error| error.to_string())
@@ -248,6 +297,12 @@ fn main() {
             tasks,
             labels,
             modules,
+            create_label,
+            update_label,
+            delete_label,
+            create_module,
+            update_module,
+            delete_module,
             archived_tasks,
             task_history,
             archive_task,

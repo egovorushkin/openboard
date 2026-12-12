@@ -27,18 +27,21 @@ class Element {
 const elements = Object.fromEntries(
   ["#projects", "#tasks", "#heading", "#layout-heading", "#work-heading", "#work", "#error", "#project-form", "#task-form", "#task-title",
     "#task-details", "#details-form", "#details-heading", "#details-error", "#details-title",
-    "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-cancel", "#details-save",
+    "#details-notes", "#details-kind", "#details-priority", "#details-due", "#details-module", "#details-labels", "#details-cancel", "#details-save",
     "#details-archive", "#details-history", "#history-content", "#archive-open", "#archive-dialog",
     "#archive-heading", "#archive-error", "#archive-list", "#archive-refresh", "#archive-close",
     "#search-open", "#search-dialog", "#search-query", "#search-status", "#search-results", "#search-close",
     "#view-layout", "#filter-kind", "#filter-priority", "#filter-label", "#filter-module",
-    "#clear-filters", "#done-window", "#show-backlog", "#filter-summary"]
+    "#clear-filters", "#done-window", "#show-backlog", "#filter-summary", "#categories-open", "#categories-dialog",
+    "#categories-heading", "#categories-error", "#categories-list", "#categories-actions", "#categories-retry",
+    "#categories-close", "#category-editor", "#category-editor-heading", "#category-name", "#category-color",
+    "#category-color-label", "#category-description", "#category-description-label", "#category-cancel"]
     .map(id => [id, new Element()])
 );
 const project = { id: "p", name: "Project", key: "P" };
 const allProjects = [project];
-const labels = [{ id: "label", project_id: "p", name: "Design" }];
-const modules = [{ id: "module", project_id: "p", name: "Launch" }, { id: "other-module", project_id: "p", name: "Later" }];
+const labels = [{ id: "label", project_id: "p", name: "Design", color: "blue" }];
+const modules = [{ id: "module", project_id: "p", name: "Launch", description: "" }, { id: "other-module", project_id: "p", name: "Later", description: "" }];
 const preferences = new Map();
 elements["#view-layout"].value = "board";
 elements["#done-window"].value = "all";
@@ -61,6 +64,7 @@ let historyError = false;
 let archiveError = false;
 let archiveListError = false;
 let restoreError = false;
+let categoryError = false;
 let detailsWait;
 let lastDetails;
 let lastStatus;
@@ -84,6 +88,26 @@ const context = vm.createContext({
     if (command === "lanes") return lanes;
     if (command === "labels") return labels.filter(label => label.project_id === args.projectId);
     if (command === "modules") return modules.filter(module => module.project_id === args.projectId);
+    if (command === "create_label" || command === "create_module") {
+      if (categoryError || !args.name.trim()) throw new Error("Cannot create category");
+      const item = { id: `new-${command}`, project_id: args.projectId, name: args.name.trim(),
+        ...(command === "create_label" ? { color: args.color } : { description: args.description }) };
+      (command === "create_label" ? labels : modules).push(item);
+      return item;
+    }
+    if (command === "update_label" || command === "update_module") {
+      if (categoryError || !args.draft.name.trim()) throw new Error("Cannot update category");
+      const list = command === "update_label" ? labels : modules;
+      const item = list.find(entry => entry.id === args.original.id);
+      Object.assign(item, args.draft);
+      return item;
+    }
+    if (command === "delete_label" || command === "delete_module") {
+      if (categoryError) throw new Error("Cannot delete category");
+      const list = command === "delete_label" ? labels : modules;
+      list.splice(list.findIndex(item => item.id === args.id), 1);
+      return;
+    }
     if (command === "tasks") return tasks.filter(task => !task.archived_at && (task.project_id || "p") === args.projectId);
     if (command === "archived_tasks") {
       if (archiveListError) throw new Error("Cannot load archive");
@@ -157,8 +181,7 @@ const context = vm.createContext({
       if (detailsWait) await detailsWait;
       if (detailsError) throw new Error("Cannot save details");
       const task = tasks.find(item => item.id === args.original.id);
-      Object.assign(task, { title: args.title, notes: args.notes, kind: args.kind,
-        priority: args.priority, due_date: args.dueDate });
+      Object.assign(task, args.draft);
       return task;
     }
     if (command === "create_task") {
@@ -184,6 +207,7 @@ const context = vm.createContext({
     querySelector: id => elements[id],
     querySelectorAll: () => [],
     createElement: () => new Element(),
+    createTextNode: text => Object.assign(new Element(), { textContent: text }),
     elementFromPoint: () => dropTarget,
   },
   setInterval: callback => { poll = callback; },
@@ -467,7 +491,7 @@ const context = vm.createContext({
   detailsWait = null;
   assert.equal(elements["#task-details"].open, false);
   assert.equal(lastDetails.original.id, "1");
-  assert.equal(lastDetails.dueDate, "2026-12-15");
+  assert.equal(lastDetails.draft.due_date, "2026-12-15");
   assert.equal(tasks[0].title, "Changed");
   assert.equal(tasks[0].notes, "# Notes\n\n- item");
   assert.equal(tasks[0].kind, "bug");
@@ -730,6 +754,60 @@ const context = vm.createContext({
   assert.equal(elements["#filter-kind"].value, "");
   assert.equal(elements["#filter-label"].value, "");
   assert.equal(elements["#filter-module"].value, "");
+  await vm.runInContext("selectedProject = 'p'; refresh()", context);
+  elements["#categories-open"].listeners.click();
+  assert.equal(elements["#categories-dialog"].open, true);
+  let labelSection = elements["#categories-list"].children[0];
+  labelSection.children.at(-1).listeners.click();
+  elements["#category-name"].value = "Release";
+  elements["#category-color"].value = "red";
+  categoryError = true;
+  elements["#category-editor"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["#categories-error"].textContent, /Cannot create/);
+  assert.equal(elements["#category-name"].value, "Release");
+  categoryError = false;
+  elements["#category-editor"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(labels.at(-1).name, "Release");
+  assert.equal(labels.at(-1).color, "red");
+  labelSection = elements["#categories-list"].children[0];
+  labelSection.children[1].children[2].listeners.click();
+  elements["#category-name"].value = "User Experience";
+  elements["#category-editor"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(labels[0].name, "User Experience");
+  let moduleSection = elements["#categories-list"].children[1];
+  moduleSection.children.at(-1).listeners.click();
+  elements["#category-name"].value = "Beta";
+  elements["#category-description"].value = "First release";
+  elements["#category-editor"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(modules.at(-1).description, "First release");
+  moduleSection = elements["#categories-list"].children[1];
+  moduleSection.children.at(-2).children[3].listeners.click();
+  moduleSection.children.at(-2).children[1].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(modules.some(item => item.name === "Beta"), false);
+  elements["#categories-close"].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  const rowForAssignment = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
+  rowForAssignment.children[2].children[1].listeners.click();
+  assert.equal(elements["#task-details"].open, true);
+  elements["#details-module"].value = "other-module";
+  const labelControls = elements["#details-labels"].children.slice(1).map(label => label.children[0]);
+  labelControls.find(input => input.value === "new-create_label").checked = true;
+  elements["#details-archive"].listeners.click();
+  assert.match(elements["#details-error"].textContent, /Save or cancel/);
+  elements["#details-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lastDetails.draft.module_id, "other-module");
+  assert.deepEqual(Array.from(lastDetails.draft.label_ids).sort(), ["label", "new-create_label"]);
+  assert.equal(tasks[0].module_id, "other-module");
+  const assignmentRow = elements["#tasks"].children.flatMap(lane => lane.children).find(item => item.dataset.taskId === "1");
+  const chips = assignmentRow.children[4].children;
+  assert.deepEqual(chips.map(chip => chip.textContent), ["User Experience", "Release", "Later"]);
+  assert.equal(chips[1].className, "label-chip color-red");
   elements["#view-layout"].value = "board";
   elements["#show-backlog"].checked = true;
   elements["#done-window"].value = "7";

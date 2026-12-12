@@ -62,6 +62,21 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .drag-preview { position: fixed; z-index: 10; margin: 0; pointer-events: none; opacity: .9; }
 .task-id { font-size: 12px; opacity: .65; }
 .task-actions { display: flex; gap: 6px; }
+.task-properties { display: flex; flex-wrap: wrap; gap: 6px; }
+.list-view .task-properties, .list-preview .task-properties { grid-column: 2 / -1; }
+.label-chip, .module-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.label-chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--label-color, gray); }
+.color-indigo { --label-color: #6675d7; }
+.color-blue { --label-color: #3982d5; }
+.color-teal { --label-color: #258f95; }
+.color-green { --label-color: #4a9d55; }
+.color-yellow { --label-color: #cfac2c; }
+.color-orange { --label-color: #d9822b; }
+.color-red { --label-color: #d95050; }
+.color-pink { --label-color: #ce62a0; }
+.color-purple { --label-color: #9561ce; }
+.color-gray { --label-color: #888; }
+.module-chip { opacity: .75; }
 .task button { justify-self: start; font-size: 12px; }
 .task form { display: grid; }
 dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px; color: inherit; background: light-dark(#f5f5f8, #202128); border: 1px solid light-dark(#d0d1d8, #555762); border-radius: 12px; box-shadow: 0 12px 40px #0005; }
@@ -75,6 +90,15 @@ dialog::backdrop { background: #0008; }
 #details-form { display: grid; gap: 8px; }
 .details-header h2 { margin: 0 0 8px; font-size: 16px; }
 #details-form label { margin-top: 4px; font-weight: 600; }
+#details-labels { display: flex; flex-wrap: wrap; gap: 8px; border: 1px solid light-dark(#d0d1d8, #555762); border-radius: 8px; }
+#details-labels label { font-weight: normal; }
+#details-labels input { margin-right: 4px; }
+#category-editor { display: grid; gap: 8px; }
+#category-editor h3 { margin: 8px 0; }
+.category-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid light-dark(#d0d1d8, #555762); }
+.category-row strong { margin-right: auto; overflow-wrap: anywhere; }
+.category-row p { width: 100%; margin: 0; }
+#categories-error { color: light-dark(#a00000, #ffaaaa); }
 #details-notes { resize: vertical; }
 .details-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 #details-archive { margin-right: auto; }

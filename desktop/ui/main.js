@@ -34,6 +34,8 @@ const detailsNotes = document.querySelector("#details-notes");
 const detailsKind = document.querySelector("#details-kind");
 const detailsPriority = document.querySelector("#details-priority");
 const detailsDue = document.querySelector("#details-due");
+const detailsModule = document.querySelector("#details-module");
+const detailsLabels = document.querySelector("#details-labels");
 const detailsCancel = document.querySelector("#details-cancel");
 const detailsSave = document.querySelector("#details-save");
 const detailsArchive = document.querySelector("#details-archive");
@@ -46,7 +48,24 @@ const archiveError = document.querySelector("#archive-error");
 const archiveList = document.querySelector("#archive-list");
 const archiveRefresh = document.querySelector("#archive-refresh");
 const archiveClose = document.querySelector("#archive-close");
-const detailsControls = [detailsTitle, detailsNotes, detailsKind, detailsPriority, detailsDue, detailsSave, detailsCancel, detailsArchive];
+const categoriesOpen = document.querySelector("#categories-open");
+const categoriesDialog = document.querySelector("#categories-dialog");
+const categoriesHeading = document.querySelector("#categories-heading");
+const categoriesError = document.querySelector("#categories-error");
+const categoriesList = document.querySelector("#categories-list");
+const categoriesActions = document.querySelector("#categories-actions");
+const categoriesRetry = document.querySelector("#categories-retry");
+const categoriesClose = document.querySelector("#categories-close");
+const categoryEditor = document.querySelector("#category-editor");
+const categoryEditorHeading = document.querySelector("#category-editor-heading");
+const categoryName = document.querySelector("#category-name");
+const categoryColor = document.querySelector("#category-color");
+const categoryColorLabel = document.querySelector("#category-color-label");
+const categoryDescription = document.querySelector("#category-description");
+const categoryDescriptionLabel = document.querySelector("#category-description-label");
+const categoryCancel = document.querySelector("#category-cancel");
+const detailsControls = [detailsTitle, detailsNotes, detailsKind, detailsPriority, detailsDue, detailsModule, detailsLabels, detailsSave, detailsCancel, detailsArchive];
+const labelColors = ["indigo", "blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "gray"];
 const LAST_POSITION = 0xffffffff;
 let selectedProject = null;
 let currentProject = null;
@@ -56,6 +75,12 @@ let busy = false;
 let drag = null;
 let openMenu = null;
 let detailsTask = null;
+let detailsLabelControls = [];
+let currentLabels = [];
+let currentModules = [];
+let currentTasks = [];
+let categoryProject = null;
+let categoryDraft = null;
 let archiveProject = null;
 let searchRequest = 0;
 let searchTimer = null;
@@ -119,6 +144,12 @@ document.addEventListener("keydown", event => {
   } else if (event.key === "Escape" && detailsTask) {
     event.preventDefault();
     if (!busy) run(closeTaskDetails);
+  } else if (event.key === "Escape" && categoryProject) {
+    event.preventDefault();
+    if (!busy) {
+      if (categoryDraft) closeCategoryEditor();
+      else run(closeCategories);
+    }
   } else if (event.key === "Escape" && archiveProject) {
     event.preventDefault();
     if (!busy) run(closeArchive);
@@ -138,7 +169,7 @@ function showError(message) {
 
 function setEditing(value) {
   editing = value;
-  for (const element of document.querySelectorAll("nav button, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
+  for (const element of document.querySelectorAll("nav button, #search-open, #project-form input, #project-form button, #task-form input, #task-form button, #archive-open, #categories-open, #view-controls select, #view-controls input, #view-controls button, #tasks button, #tasks select")) {
     if (value) {
       disabledBeforeEditing.set(element, element.disabled);
       element.disabled = true;
@@ -177,6 +208,9 @@ async function refresh() {
     invoke("labels", { projectId: project.id }),
     invoke("modules", { projectId: project.id })
   ]);
+  currentLabels = allLabels;
+  currentModules = allModules;
+  currentTasks = allTasks;
   const sameProject = filterProject === project.id;
   if (!sameProject) filterKind.value = filterPriority.value = "";
   updateFilterOptions(filterLabel, allLabels, "All labels", sameProject ? filterLabel.value : "");
@@ -397,6 +431,24 @@ async function refresh() {
         });
       });
       row.append(id, label, actions, move);
+      const properties = document.createElement("div");
+      properties.className = "task-properties";
+      for (const label of allLabels.filter(item => (task.label_ids || []).includes(item.id))) {
+        const chip = document.createElement("span");
+        chip.className = `label-chip color-${labelColors.includes(label.color) ? label.color : "gray"}`;
+        chip.textContent = label.name;
+        chip.setAttribute("aria-label", `Label: ${label.name}`);
+        properties.append(chip);
+      }
+      const module = allModules.find(item => item.id === task.module_id);
+      if (module) {
+        const chip = document.createElement("span");
+        chip.className = "module-chip";
+        chip.textContent = module.name;
+        chip.setAttribute("aria-label", `Module: ${module.name}`);
+        properties.append(chip);
+      }
+      if (properties.children.length) row.append(properties);
       column.append(row);
     }
     const creation = document.createElement("div");
@@ -482,6 +534,36 @@ function showTaskDetails(project, task) {
   detailsKind.value = task.kind;
   detailsPriority.value = task.priority;
   detailsDue.value = task.due_date || "";
+  updateFilterOptions(detailsModule, currentModules, "None", task.module_id || "");
+  if (task.module_id && !currentModules.some(module => module.id === task.module_id)) {
+    const option = document.createElement("option");
+    option.value = task.module_id;
+    option.textContent = "Unavailable module (reopen to refresh)";
+    detailsModule.append(option);
+    detailsModule.value = task.module_id;
+  }
+  const legend = document.createElement("legend");
+  legend.textContent = "Labels";
+  detailsLabels.replaceChildren(legend);
+  detailsLabelControls = [];
+  const assigned = task.label_ids || [];
+  const labels = [...currentLabels, ...assigned.filter(id => !currentLabels.some(label => label.id === id))
+    .map(id => ({ id, name: "Unavailable label (reopen to refresh)" }))];
+  for (const label of labels) {
+    const text = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = label.id;
+    input.checked = assigned.includes(label.id);
+    text.append(input, document.createTextNode(label.name));
+    detailsLabels.append(text);
+    detailsLabelControls.push(input);
+  }
+  if (!labels.length) {
+    const empty = document.createElement("span");
+    empty.textContent = "No labels in this project.";
+    detailsLabels.append(empty);
+  }
   detailsError.hidden = true;
   detailsHistory.open = false;
   historyRequests.delete(historyContent);
@@ -489,6 +571,10 @@ function showTaskDetails(project, task) {
   details.showModal();
   setEditing(true);
   detailsTitle.focus();
+}
+
+function selectedDetailLabels() {
+  return detailsLabelControls.filter(input => input.checked).map(input => input.value).sort();
 }
 
 function openSearch() {
@@ -626,11 +712,9 @@ detailsForm.addEventListener("submit", event => {
     try {
       await invoke("save_task_details", {
         original: detailsTask,
-        title: detailsTitle.value,
-        notes: detailsNotes.value,
-        kind: detailsKind.value,
-        priority: detailsPriority.value,
-        dueDate: detailsDue.value || null
+        draft: { ...detailsTask, title: detailsTitle.value, notes: detailsNotes.value,
+          kind: detailsKind.value, priority: detailsPriority.value, due_date: detailsDue.value || null,
+          module_id: detailsModule.value || null, label_ids: selectedDetailLabels() }
       });
     } catch (reason) {
       detailsError.textContent = String(reason);
@@ -688,7 +772,9 @@ detailsArchive.addEventListener("click", () => {
   if (!detailsTask || busy) return;
   if (detailsTitle.value !== detailsTask.title || detailsNotes.value !== detailsTask.notes ||
       detailsKind.value !== detailsTask.kind || detailsPriority.value !== detailsTask.priority ||
-      (detailsDue.value || null) !== detailsTask.due_date) {
+      (detailsDue.value || null) !== detailsTask.due_date ||
+      (detailsModule.value || null) !== (detailsTask.module_id || null) ||
+      JSON.stringify(selectedDetailLabels()) !== JSON.stringify([...(detailsTask.label_ids || [])].sort())) {
     detailsError.textContent = "Save or cancel your changes before archiving.";
     detailsError.hidden = false;
     return;
@@ -708,6 +794,207 @@ detailsArchive.addEventListener("click", () => {
     await closeTaskDetails();
   });
 });
+
+function renderCategories() {
+  categoriesList.replaceChildren();
+  for (const [kind, title, items] of [["label", "Labels", currentLabels], ["module", "Modules", currentModules]]) {
+    const section = document.createElement("section");
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+    section.append(heading);
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.textContent = `No ${title.toLowerCase()} yet.`;
+      section.append(empty);
+    }
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "category-row";
+      const name = document.createElement("strong");
+      name.textContent = item.name;
+      if (kind === "label") {
+        name.className = `label-chip color-${labelColors.includes(item.color) ? item.color : "gray"}`;
+      }
+      const related = currentTasks.filter(task => kind === "label"
+        ? (task.label_ids || []).includes(item.id) : task.module_id === item.id);
+      const count = document.createElement("span");
+      count.textContent = `${related.filter(task => task.status === "done").length}/${related.length} done`;
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.textContent = "Edit";
+      edit.setAttribute("aria-label", `Edit ${kind} ${item.name}`);
+      edit.addEventListener("click", () => openCategoryEditor(kind, item));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Delete…";
+      remove.setAttribute("aria-label", `Delete ${kind} ${item.name}`);
+      remove.addEventListener("click", () => {
+        const warning = document.createElement("p");
+        warning.textContent = `Delete ${item.name}? It will be removed from its work items; the work items stay.`;
+        const confirm = document.createElement("button");
+        confirm.type = "button";
+        confirm.textContent = "Confirm delete";
+        confirm.addEventListener("click", () => deleteCategory(kind, item));
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.textContent = "Cancel";
+        cancel.addEventListener("click", renderCategories);
+        row.replaceChildren(warning, confirm, cancel);
+        cancel.focus();
+      });
+      row.append(name, count, edit, remove);
+      section.append(row);
+    }
+    const add = document.createElement("button");
+    add.type = "button";
+    add.textContent = `+ New ${kind}`;
+    add.addEventListener("click", () => openCategoryEditor(kind, null));
+    section.append(add);
+    categoriesList.append(section);
+  }
+}
+
+function openCategoryEditor(kind, item) {
+  if (busy) return;
+  categoryDraft = { kind, item };
+  categoriesError.hidden = true;
+  categoriesList.hidden = categoriesActions.hidden = true;
+  categoryEditor.hidden = false;
+  categoryEditorHeading.textContent = `${item ? "Edit" : "New"} ${kind}`;
+  categoryName.value = item?.name || "";
+  const isLabel = kind === "label";
+  categoryColor.hidden = categoryColorLabel.hidden = !isLabel;
+  categoryDescription.hidden = categoryDescriptionLabel.hidden = isLabel;
+  if (isLabel && item && !labelColors.includes(item.color)) {
+    const option = document.createElement("option");
+    option.value = item.color;
+    option.textContent = item.color;
+    categoryColor.append(option);
+  }
+  categoryColor.value = isLabel && item ? item.color : "blue";
+  categoryDescription.value = isLabel ? "" : item?.description || "";
+  categoryName.focus();
+}
+
+function closeCategoryEditor() {
+  categoryDraft = null;
+  categoryEditor.hidden = true;
+  categoriesList.hidden = categoriesActions.hidden = false;
+  categoriesError.hidden = true;
+}
+
+async function loadCategories() {
+  const projectId = categoryProject.id;
+  const [labels, modules, tasks] = await Promise.all([
+    invoke("labels", { projectId }),
+    invoke("modules", { projectId }),
+    invoke("tasks", { projectId })
+  ]);
+  currentLabels = labels;
+  currentModules = modules;
+  currentTasks = tasks;
+  renderCategories();
+  categoriesList.inert = false;
+  categoriesRetry.hidden = true;
+}
+
+categoriesOpen.addEventListener("click", () => {
+  if (busy || editing || drag || !currentProject) return;
+  closeMenu();
+  categoryProject = currentProject;
+  categoriesHeading.textContent = `Labels and modules · ${categoryProject.name}`;
+  categoriesError.hidden = true;
+  categoriesRetry.hidden = true;
+  categoriesList.inert = false;
+  categoryEditor.hidden = true;
+  categoriesList.hidden = categoriesActions.hidden = false;
+  renderCategories();
+  categoriesDialog.showModal();
+  setEditing(true);
+  categoriesClose.focus();
+});
+
+async function closeCategories() {
+  categoryProject = null;
+  categoriesDialog.close();
+  setEditing(false);
+  await refresh();
+  categoriesOpen.focus();
+}
+
+categoriesClose.addEventListener("click", () => { if (!busy) run(closeCategories); });
+categoriesDialog.addEventListener("cancel", event => {
+  event.preventDefault();
+  if (!busy) {
+    if (categoryDraft) closeCategoryEditor();
+    else run(closeCategories);
+  }
+});
+categoryCancel.addEventListener("click", closeCategoryEditor);
+categoriesRetry.addEventListener("click", () => run(async () => {
+  categoriesError.hidden = true;
+  categoriesRetry.disabled = categoriesClose.disabled = true;
+  try {
+    await loadCategories();
+  } catch (reason) {
+    categoriesError.textContent = `Could not refresh: ${reason}`;
+    categoriesError.hidden = false;
+  } finally {
+    categoriesRetry.disabled = categoriesClose.disabled = false;
+  }
+}));
+
+categoryEditor.addEventListener("submit", event => {
+  event.preventDefault();
+  if (!categoryDraft) return;
+  run(async () => {
+    const { kind, item } = categoryDraft;
+    categoryEditor.inert = true;
+    categoriesError.hidden = true;
+    let saved = false;
+    try {
+      const values = kind === "label" ? { color: categoryColor.value } : { description: categoryDescription.value };
+      if (item) {
+        await invoke(`update_${kind}`, { original: item, draft: { ...item, name: categoryName.value, ...values } });
+      } else {
+        await invoke(`create_${kind}`, { projectId: categoryProject.id, name: categoryName.value, ...values });
+      }
+      saved = true;
+      closeCategoryEditor();
+      await loadCategories();
+    } catch (reason) {
+      categoriesError.textContent = saved ? `Saved, but could not refresh: ${reason}` : String(reason);
+      categoriesError.hidden = false;
+      if (saved) {
+        categoriesList.inert = true;
+        categoriesRetry.hidden = false;
+      }
+    } finally {
+      categoryEditor.inert = false;
+    }
+  });
+});
+
+function deleteCategory(kind, item) {
+  if (busy) return;
+  run(async () => {
+    categoriesError.hidden = true;
+    categoriesList.inert = categoriesClose.disabled = true;
+    let deleted = false;
+    try {
+      await invoke(`delete_${kind}`, { id: item.id });
+      deleted = true;
+      await loadCategories();
+    } catch (reason) {
+      categoriesError.textContent = deleted ? `Deleted, but could not refresh: ${reason}` : String(reason);
+      categoriesError.hidden = false;
+      if (deleted) categoriesRetry.hidden = false;
+    } finally {
+      categoriesList.inert = deleted && !categoriesRetry.hidden;
+      categoriesClose.disabled = false;
+    }
+  });
+}
 
 function renderArchive(project, archived) {
   archiveList.replaceChildren();
