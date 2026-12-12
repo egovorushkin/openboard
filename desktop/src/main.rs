@@ -61,14 +61,28 @@ fn create_task(
     state: State<'_, Store>,
     project_id: String,
     title: String,
+    lane_id: Option<String>,
 ) -> Result<TaskItem, String> {
-    let store = store(&state)?;
-    let lane = store
-        .lanes(project_id)
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .find(|lane| lane.status == TaskStatus::Todo)
-        .ok_or_else(|| "This project has no To Do lane.".to_string())?;
+    create_task_in_project(store(&state)?, project_id, title, lane_id)
+}
+
+fn create_task_in_project(
+    store: &ProjectStore,
+    project_id: String,
+    title: String,
+    lane_id: Option<String>,
+) -> Result<TaskItem, String> {
+    let lanes = store.lanes(project_id).map_err(|error| error.to_string())?;
+    let lane = match lane_id {
+        Some(id) => lanes
+            .into_iter()
+            .find(|lane| lane.id == id)
+            .ok_or_else(|| "This lane no longer exists in the project.".to_string())?,
+        None => lanes
+            .into_iter()
+            .find(|lane| lane.status == TaskStatus::Todo)
+            .ok_or_else(|| "This project has no To Do lane.".to_string())?,
+    };
     store
         .create_task(lane.id, title, false)
         .map_err(|error| error.to_string())
@@ -119,4 +133,68 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("failed to run OpenBoard prototype");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creates_tasks_only_in_the_selected_projects_lanes() {
+        let store = ProjectStore::open(":memory:".into()).unwrap();
+        let project = store.create_project("Project".into()).unwrap();
+        let other = store.create_project("Other".into()).unwrap();
+        let lanes = store.lanes(project.id.clone()).unwrap();
+        let done = lanes
+            .iter()
+            .find(|lane| lane.status == TaskStatus::Done)
+            .unwrap();
+        let backlog = lanes
+            .iter()
+            .find(|lane| lane.status == TaskStatus::Backlog)
+            .unwrap();
+        let other_lane = store.lanes(other.id).unwrap().remove(0);
+
+        let task = create_task_in_project(
+            &store,
+            project.id.clone(),
+            "Finished".into(),
+            Some(done.id.clone()),
+        )
+        .unwrap();
+        assert_eq!(task.lane_id, done.id);
+        assert_eq!(task.status, TaskStatus::Done);
+        assert!(task.completed_at.is_some());
+        assert!(
+            create_task_in_project(
+                &store,
+                project.id.clone(),
+                "Wrong project".into(),
+                Some(other_lane.id)
+            )
+            .is_err()
+        );
+        assert!(
+            create_task_in_project(
+                &store,
+                project.id.clone(),
+                "  ".into(),
+                Some(backlog.id.clone())
+            )
+            .is_err()
+        );
+        let queued = create_task_in_project(
+            &store,
+            project.id.clone(),
+            "Queued".into(),
+            Some(backlog.id.clone()),
+        )
+        .unwrap();
+        assert_eq!(queued.lane_id, backlog.id);
+        assert_eq!(queued.status, TaskStatus::Backlog);
+        let default =
+            create_task_in_project(&store, project.id.clone(), "Default".into(), None).unwrap();
+        assert_eq!(default.status, TaskStatus::Todo);
+        assert_eq!(store.tasks(project.id).unwrap().len(), 3);
+    }
 }

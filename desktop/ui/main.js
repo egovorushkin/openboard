@@ -177,8 +177,65 @@ async function refresh() {
       row.append(id, label, edit, move);
       column.append(row);
     }
+    const creation = document.createElement("div");
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "lane-add";
+    add.dataset.laneId = lane.id;
+    add.textContent = "+ New task";
+    add.setAttribute("aria-label", `Add work item to ${lane.name}`);
+    add.addEventListener("click", () => addLaneTask(creation, add, project.id, lane));
+    creation.append(add);
+    column.append(creation);
     tasks.append(column);
   }
+}
+
+function addLaneTask(container, add, projectId, lane) {
+  if (busy || editing || drag) return;
+  setEditing(true);
+  const form = document.createElement("form");
+  form.className = "lane-create";
+  const input = document.createElement("input");
+  input.required = true;
+  input.setAttribute("aria-label", `New work item in ${lane.name}`);
+  const save = document.createElement("button");
+  save.textContent = "Add";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Cancel";
+  const close = async () => {
+    setEditing(false);
+    add.disabled = false;
+    container.replaceChildren(add);
+    add.focus();
+    await refresh();
+    [...document.querySelectorAll("#tasks .lane-add")]
+      .find(button => button.dataset.laneId === lane.id)?.focus();
+  };
+  cancel.addEventListener("click", () => run(close));
+  form.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      run(close);
+    }
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    run(async () => {
+      input.disabled = save.disabled = cancel.disabled = true;
+      try {
+        await invoke("create_task", { projectId, laneId: lane.id, title: input.value });
+      } finally {
+        input.disabled = save.disabled = cancel.disabled = false;
+        input.focus();
+      }
+      await close();
+    });
+  });
+  form.append(input, save, cancel);
+  container.replaceChildren(form);
+  input.focus();
 }
 
 function editTask(row, projectId, task) {

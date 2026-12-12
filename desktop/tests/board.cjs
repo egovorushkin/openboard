@@ -15,10 +15,11 @@ class Element {
   setPointerCapture(id) { this.captured = id; }
   hasPointerCapture(id) { return this.captured === id; }
   releasePointerCapture() { this.captured = null; }
+  focus() { this.focused = true; }
 }
 
 const elements = Object.fromEntries(
-  ["#projects", "#tasks", "#heading", "#work", "#error", "#project-form", "#task-form"]
+  ["#projects", "#tasks", "#heading", "#work", "#error", "#project-form", "#task-form", "#task-title"]
     .map(id => [id, new Element()])
 );
 const project = { id: "p", name: "Project", key: "P" };
@@ -28,6 +29,8 @@ const tasks = [
   { id: "2", lane_id: "b", title: "Second", number: 2 },
 ];
 let moveError = false;
+let createError = false;
+let lastCreate;
 let lastMove;
 let preview;
 let dropTarget;
@@ -38,6 +41,14 @@ const context = vm.createContext({
     if (command === "lanes") return lanes;
     if (command === "tasks") return tasks;
     if (command === "data_version") return 1;
+    if (command === "create_task") {
+      lastCreate = args;
+      if (createError || !args.title.trim()) throw new Error("Cannot create");
+      const task = { id: String(tasks.length + 1), number: tasks.length + 1,
+        lane_id: args.laneId ?? "a", title: args.title };
+      tasks.push(task);
+      return task;
+    }
     if (command === "move_task") {
       if (moveError) throw new Error("Cannot move");
       lastMove = args;
@@ -108,4 +119,39 @@ const context = vm.createContext({
   assert.equal(preview.removed, true);
   assert.equal(tasks[0].lane_id, "a");
   assert.equal(lastMove.index, 0);
+
+  const addFor = index => elements["#tasks"].children[index].children.at(-1).children[0];
+  assert.equal(addFor(1).attributes["aria-label"], "Add work item to Custom");
+  addFor(1).listeners.click();
+  let form = elements["#tasks"].children[1].children.at(-1).children[0];
+  assert.equal(form.children[0].focused, true);
+  form.children[0].value = "Draft";
+  createError = true;
+  form.listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(form.children[0].value, "Draft");
+  assert.match(elements["#error"].textContent, /Cannot create/);
+  assert.equal(tasks.length, 2);
+  createError = false;
+  form.listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lastCreate.projectId, "p");
+  assert.equal(lastCreate.laneId, "b");
+  assert.equal(tasks.at(-1).title, "Draft");
+  assert.equal(tasks.at(-1).lane_id, "b");
+
+  addFor(0).listeners.click();
+  form = elements["#tasks"].children[0].children.at(-1).children[0];
+  form.children[0].value = "Cancelled";
+  form.listeners.keydown({ key: "Escape", preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(tasks.length, 3);
+  assert.equal(addFor(0).textContent, "+ New task");
+  elements["#task-title"].value = "Quick add";
+  elements["#task-form"].reset = () => { elements["#task-title"].value = ""; };
+  elements["#task-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lastCreate.laneId, undefined);
+  assert.equal(tasks.at(-1).title, "Quick add");
+  assert.equal(tasks.at(-1).lane_id, "a");
 })().catch(error => { console.error(error); process.exitCode = 1; });
